@@ -10,7 +10,7 @@ import {
 	type ThinkingConfig,
 } from "@google/genai";
 import type { VertexCredentials } from "../auth.ts";
-import { formatVertexError } from "../errors.ts";
+import { formatAiStudioError, formatVertexError } from "../errors.ts";
 import { calculateCost, getCapabilities, inferApi, type ModelPricing } from "../models.ts";
 import type {
 	AssistantContent,
@@ -165,20 +165,64 @@ function buildThinkingConfig(model: string, level: ThinkingLevel): ThinkingConfi
 	return { includeThoughts: level !== "off", thinkingBudget: THINKING_BUDGETS[level] };
 }
 
-/** Gemini-on-Vertex adapter. */
+/**
+ * Where a Gemini request is sent.
+ *
+ * The request and response shapes are identical either way — only the endpoint
+ * and the credential differ — so one adapter serves both.
+ */
+export type GeminiTarget =
+	/** Vertex AI, billed to a Google Cloud project. */
+	| { kind: "vertex"; credentials: VertexCredentials }
+	/** Google AI Studio, authenticated with an API key. */
+	| { kind: "aistudio"; apiKey: string };
+
+/**
+ * Environment variables the GenAI SDK falls back to for an API key.
+ *
+ * jtui always passes the credential it means to use, so the fallback is never
+ * wanted — and the SDK writes a line to the console whenever an environment key
+ * competes with an explicit one, which would land in the middle of the TUI.
+ * Hiding them for the length of the constructor keeps that quiet without
+ * changing what any other code sees.
+ */
+const SDK_KEY_VARIABLES = ["GOOGLE_API_KEY", "GEMINI_API_KEY"] as const;
+
+function createGenAiClient(target: GeminiTarget): GoogleGenAI {
+	const saved = SDK_KEY_VARIABLES.map((name) => [name, process.env[name]] as const);
+	for (const name of SDK_KEY_VARIABLES) delete process.env[name];
+	try {
+		return target.kind === "vertex"
+			? new GoogleGenAI({
+					vertexai: true,
+					project: target.credentials.project,
+					location: target.credentials.location,
+				})
+			: new GoogleGenAI({ apiKey: target.apiKey });
+	} finally {
+		for (const [name, value] of saved) {
+			if (value !== undefined) process.env[name] = value;
+		}
+	}
+}
+
+/** Gemini adapter, for Vertex AI or Google AI Studio. */
 export class GeminiApi {
-	readonly credentials: VertexCredentials;
+	readonly target: GeminiTarget;
 	private readonly client: GoogleGenAI;
 	private readonly pricing: (model: string) => ModelPricing | undefined;
 
-	constructor(credentials: VertexCredentials, pricing: (model: string) => ModelPricing | undefined) {
-		this.credentials = credentials;
+	constructor(target: GeminiTarget, pricing: (model: string) => ModelPricing | undefined) {
+		this.target = target;
 		this.pricing = pricing;
-		this.client = new GoogleGenAI({
-			vertexai: true,
-			project: credentials.project,
-			location: credentials.location,
-		});
+		this.client = createGenAiClient(target);
+	}
+
+	/** Translate a request failure into advice for the endpoint it was sent to. */
+	private formatError(error: unknown, model: string): string {
+		return this.target.kind === "vertex"
+			? formatVertexError(error, this.target.credentials, model)
+			: formatAiStudioError(error, model);
 	}
 
 	/**
@@ -296,7 +340,7 @@ export class GeminiApi {
 				return;
 			}
 			const message = this.finish(content, "error", usage, model);
-			message.errorMessage = formatVertexError(error, this.credentials, model);
+			message.errorMessage = this.formatError(error, model);
 			yield { type: "done", message };
 		}
 	}

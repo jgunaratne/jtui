@@ -1,11 +1,22 @@
 export {
+	type AiStudioCatalogOptions,
+	AiStudioClient,
+	type AiStudioClientOptions,
+	type AiStudioKey,
+	AiStudioKeyNotFoundError,
+	fetchAiStudioCatalog,
+	findAiStudioKey,
+	loadAiStudioCatalog,
+	verifyAiStudioKey,
+} from "./aistudio.ts";
+export {
 	AntigravityClient,
 	AntigravityCliNotFoundError,
 	discoverAntigravityModels,
 	findAntigravityCli,
 } from "./antigravity.ts";
 export { AnthropicApi } from "./api/anthropic.ts";
-export { convertMessages, convertTools, GeminiApi } from "./api/gemini.ts";
+export { convertMessages, convertTools, GeminiApi, type GeminiTarget } from "./api/gemini.ts";
 export {
 	adcPath,
 	type CredentialOverrides,
@@ -21,17 +32,19 @@ export {
 	callableModels,
 	conversationalModels,
 	fetchCatalog,
+	inheritChecks,
 	loadCatalog,
 	type ModelApi,
 	type ModelCatalog,
 	PUBLISHERS,
 	type Publisher,
+	readCatalogCache,
 	saveCatalog,
 	supportedModels,
 } from "./catalog.ts";
 export { UnsupportedModelError, VertexClient, type VertexClientOptions } from "./client.ts";
-export type { EngineMode, ModelClient } from "./engine.ts";
-export { formatVertexError } from "./errors.ts";
+export { ENGINES, type EngineMode, isEngineMode, type ModelClient } from "./engine.ts";
+export { formatAiStudioError, formatVertexError } from "./errors.ts";
 export {
 	calculateCost,
 	getCapabilities,

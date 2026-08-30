@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { convertMessages, convertTools } from "../src/api/gemini.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { convertMessages, convertTools, GeminiApi } from "../src/api/gemini.ts";
 import { VertexClient } from "../src/client.ts";
 import { formatVertexError } from "../src/errors.ts";
 import { calculateCost, getCapabilities, inferApi } from "../src/models.ts";
@@ -231,5 +231,29 @@ describe("VertexClient rebuild", () => {
 		const client = new VertexClient({ ...credentials, location: "global" });
 		expect(client.resolveApi("claude-sonnet-4-5")).toBe("anthropic");
 		expect(client.resolveApi("gemini-2.5-pro")).toBe("gemini");
+	});
+});
+
+describe("GeminiApi construction", () => {
+	afterEach(() => {
+		delete process.env.GEMINI_API_KEY;
+		vi.restoreAllMocks();
+	});
+
+	// An AI Studio key in .env is now normal, and the GenAI SDK logs to the
+	// console whenever an environment key competes with an explicit credential.
+	// That line would land in the middle of the TUI.
+	it("builds a Vertex client without the SDK noticing an environment API key", () => {
+		process.env.GEMINI_API_KEY = "an-ai-studio-key";
+		const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+		new GeminiApi({ kind: "vertex", credentials }, () => undefined);
+
+		expect(debug).not.toHaveBeenCalled();
+		expect(warn).not.toHaveBeenCalled();
+		// Hiding the variable must not outlive the constructor: the aistudio
+		// engine reads it back out of the environment.
+		expect(process.env.GEMINI_API_KEY).toBe("an-ai-studio-key");
 	});
 });

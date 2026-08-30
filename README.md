@@ -121,6 +121,7 @@ jtui models --check                   # call each one; hide what this project ca
 jtui -m claude-opus-4-5 "review this" # any discovered model
 jtui sessions                         # transcripts saved in this directory
 jtui -c                               # resume the most recent session
+jtui --engine aistudio                # use Google AI Studio instead of Vertex
 ```
 
 ## Models
@@ -216,18 +217,46 @@ Run from source during development with `./jtui-dev.sh` (same arguments).
 | `--check` | With `models`, call each one and hide the ones that fail |
 | `--no-loop-detection` | Do not end a turn when the model repeats itself |
 | `--no-compaction` | Do not summarize older history as the context fills |
+| `--engine <mode>` | `gcloud`, `antigravity`, or `aistudio` (default `gcloud`) |
 
 ### Interactive keys
 
 `enter` send · `shift+enter` newline (or end the line with `\`) · `esc` interrupt ·
 `ctrl+c` clear input, twice to quit · `ctrl+d` quit · `up`/`down` history
 
-Slash commands: `/help` `/model` `/models [refresh]` `/location` `/clear` `/compact` `/cost` `/tools`
-`/cwd` `/exit`
+Slash commands: `/help` `/model` `/models [refresh|check]` `/engine` `/location` `/clear` `/compact`
+`/cost` `/tools` `/cwd` `/exit`
+
+## Engines
+
+An engine is the backend that serves model requests. `--engine <mode>` picks one for a run,
+`/engine` switches mid-session, and either choice is saved as your default.
+
+| Engine | Auth | Models |
+|---|---|---|
+| `gcloud` (default) | Application Default Credentials, billed to a Google Cloud project | Gemini and Claude, from Vertex Model Garden |
+| `aistudio` | An API key from [AI Studio](https://aistudio.google.com/apikey) | Google models only, as listed for that key |
+| `antigravity` | Handled by the Antigravity CLI | Whatever that CLI offers |
+
+Each engine has its own model catalog, so a model id from one is usually unknown to another. jtui
+remembers the model each engine was last using and restores it when you switch back.
+
+For `aistudio`, put the key in `.env` (see `.env.example`) or export it. `.env` is read from the
+working directory, then `~/.jtui/.env`, then the `.env` beside the jtui installation, so a key kept
+next to the source is found no matter where you run `jtui` from:
+
+```bash
+GEMINI_API_KEY=...   # or GOOGLE_AI_STUDIO_API_KEY / AI_STUDIO_API_KEY / GOOGLE_API_KEY
+jtui --engine aistudio auth     # confirms the key works and lists where it came from
+jtui --engine aistudio models   # what that key can call
+```
+
+AI Studio keys are billed and rate-limited per key, not per project, and free-tier keys have low
+per-minute limits. `--project`, `--location` and `--credentials` do not apply there.
 
 ## Authentication
 
-jtui uses Application Default Credentials, resolved in this order:
+For the default `gcloud` engine, jtui uses Application Default Credentials, resolved in this order:
 
 1. `--credentials <path>` or `GOOGLE_APPLICATION_CREDENTIALS` (service account key)
 2. `~/.config/gcloud/application_default_credentials.json` (from `gcloud auth application-default login`)
@@ -249,6 +278,7 @@ on top:
 ```json
 {
   "model": "claude-opus-4-5",
+  "engine": "gcloud",
   "location": "global",
   "thinking": "high",
   "maxTurns": 100,

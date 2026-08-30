@@ -166,12 +166,18 @@ export async function fetchCatalog(credentials: VertexCredentials): Promise<Mode
 	return { project: credentials.project, location: credentials.location, fetchedAt: Date.now(), entries };
 }
 
-function cachePath(credentials: VertexCredentials): string {
-	return join(homedir(), ".jtui", "catalog", `${credentials.project}-${credentials.location}.json`);
+function cachePath(project: string, location: string): string {
+	return join(homedir(), ".jtui", "catalog", `${project}-${location}.json`);
 }
 
-function readCache(credentials: VertexCredentials): ModelCatalog | undefined {
-	const path = cachePath(credentials);
+/**
+ * Read a cached catalog, or undefined when there is none.
+ *
+ * Keyed by the catalog's own project/location pair, so every engine gets its
+ * own file — the gcloud, antigravity and aistudio catalogs never collide.
+ */
+export function readCatalogCache(project: string, location: string): ModelCatalog | undefined {
+	const path = cachePath(project, location);
 	if (!existsSync(path)) return undefined;
 	try {
 		const parsed = JSON.parse(readFileSync(path, "utf8")) as ModelCatalog;
@@ -184,16 +190,16 @@ function readCache(credentials: VertexCredentials): ModelCatalog | undefined {
 
 /** Persist a catalog, including any recorded check results. */
 export function saveCatalog(catalog: ModelCatalog): void {
-	const path = cachePath({ project: catalog.project, location: catalog.location } as VertexCredentials);
+	const path = cachePath(catalog.project, catalog.location);
 	mkdirSync(dirname(path), { recursive: true });
 	writeFileSync(path, `${JSON.stringify(catalog, null, 2)}\n`, "utf8");
 }
 
 /**
  * Carry check results from a previous catalog onto freshly discovered entries,
- * so re-querying Model Garden does not discard what `--check` established.
+ * so re-querying the source does not discard what `--check` established.
  */
-function inheritChecks(fresh: ModelCatalog, previous: ModelCatalog | undefined): ModelCatalog {
+export function inheritChecks(fresh: ModelCatalog, previous: ModelCatalog | undefined): ModelCatalog {
 	if (!previous) return fresh;
 	const byId = new Map(previous.entries.map((entry) => [entry.id, entry]));
 	return {
@@ -229,7 +235,7 @@ const DEFAULT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
  */
 export async function loadCatalog(credentials: VertexCredentials, options: CatalogOptions = {}): Promise<ModelCatalog> {
 	const maxAge = options.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
-	const cached = readCache(credentials);
+	const cached = readCatalogCache(credentials.project, credentials.location);
 	if (!options.refresh && cached && Date.now() - cached.fetchedAt < maxAge) return cached;
 
 	try {

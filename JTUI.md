@@ -85,9 +85,24 @@ Do not run `npm run build` unless you are testing the packaged output.
 - `findCutPoint` must only cut at a user turn; cutting elsewhere orphans a tool result from its call
   and both APIs reject it.
 
+## Engines
+
+- An engine is a backend for model requests: `gcloud` (Vertex AI), `aistudio` (Google AI Studio),
+  `antigravity` (the Antigravity CLI). Each implements `ModelClient` in `packages/ai/src/`.
+- Add an engine by adding it to `ENGINES` in `engine.ts`; the CLI flag validation, the `/engine`
+  picker and the help text all read that list. Never write a new hardcoded engine list.
+- Never branch on `client instanceof X` to decide which engine is active — the CLI tracks the
+  `EngineMode` explicitly. `instanceof` is only for reaching a field one client alone has.
+
 ## Google Cloud
 
-- Authentication goes through Application Default Credentials. Never add an API-key code path
-  without being asked.
+- The `gcloud` engine authenticates through Application Default Credentials. Do not add an API-key
+  path to it; API keys belong to the `aistudio` engine, which is key-only by design.
 - Errors from Vertex should be translated in `formatVertexError` so users get an actionable message
   (which project, which location, which command to run) rather than a bare status code.
+  `formatAiStudioError` does the same for AI Studio, in terms of the key rather than the project.
+- Never print an API key. `jtui auth` shows the variable it came from and a masked value.
+- Secrets and install paths live in `.env`, read from the working directory, then `~/.jtui/.env`,
+  then beside the installation. jtui is run from the user's project, not its own checkout, so any
+  new `.env` setting must keep working from an unrelated directory — and a "set it in .env" error
+  must say which paths were searched (`reportEnvSearch`).

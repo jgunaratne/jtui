@@ -26,3 +26,28 @@ export function formatVertexError(error: unknown, credentials: VertexCredentials
 	}
 	return raw;
 }
+
+/**
+ * Turn a Google AI Studio failure into a message that says what to do about it.
+ *
+ * AI Studio authenticates with an API key rather than a project, so the advice
+ * is about the key and its quota, not IAM roles or regions.
+ */
+export function formatAiStudioError(error: unknown, model?: string): string {
+	const raw = error instanceof Error ? error.message : String(error);
+	const target = model ? `"${model}"` : "that model";
+
+	if (/403|PERMISSION_DENIED/.test(raw)) {
+		return `${raw}\n\nThe AI Studio API key was rejected for ${target}. Check that the key is enabled for the Generative Language API at https://aistudio.google.com/apikey`;
+	}
+	if (/404|NOT_FOUND/.test(raw)) {
+		return `${raw}\n\nAI Studio does not serve ${target} to this key. Run 'jtui models' to see what it can call; AI Studio and Vertex AI publish different model ids.`;
+	}
+	if (/429|RESOURCE_EXHAUSTED|rate.?limit|quota/i.test(raw)) {
+		return `${raw}\n\nAI Studio quota exhausted for ${target}. Free-tier keys have low per-minute and per-day limits — wait for the window to reset, switch model, or use --engine gcloud.`;
+	}
+	if (/400.*API key|API_KEY_INVALID|401|UNAUTHENTICATED/i.test(raw)) {
+		return `${raw}\n\nThe AI Studio API key is invalid. Set GEMINI_API_KEY in .env to a key from https://aistudio.google.com/apikey`;
+	}
+	return raw;
+}

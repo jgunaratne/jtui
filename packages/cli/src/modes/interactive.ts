@@ -8,6 +8,8 @@ import {
 	type ToolExecution,
 } from "@jtui/agent";
 import {
+	AiStudioClient,
+	AiStudioKeyNotFoundError,
 	AntigravityClient,
 	AntigravityCliNotFoundError,
 	adapterModels,
@@ -16,8 +18,12 @@ import {
 	callableModels,
 	conversationalModels,
 	discoverAntigravityModels,
+	ENGINES,
 	type EngineMode,
+	findAiStudioKey,
 	findAntigravityCli,
+	isEngineMode,
+	loadAiStudioCatalog,
 	loadCatalog,
 	type ModelClient,
 	messageText,
@@ -51,6 +57,8 @@ const { bold, cyan, dim, gray, green, red, yellow } = styles;
 
 export interface InteractiveOptions {
 	client: ModelClient;
+	/** Which engine `client` belongs to. Tracked, not inferred from its class. */
+	engine: EngineMode;
 	config: AgentConfig;
 	state: AgentState;
 	session: Session;
@@ -63,7 +71,7 @@ export interface InteractiveOptions {
 	/**
 	 * Vertex AI location from the file config (`--location` / config.json).
 	 * Used as a fallback when switching to gcloud from a session that started
-	 * in antigravity mode, where no vertexLocation has been established yet.
+	 * on another engine, where no vertexLocation has been established yet.
 	 */
 	configuredLocation?: string;
 }
@@ -112,7 +120,7 @@ const HELP = `Commands
   /cost              show token usage and estimated cost
   /tools             list available tools
   /cwd               show the shell working directory
-  /engine [mode]     switch engine; no arg opens a picker (gcloud | antigravity)
+  /engine [mode]     switch engine; no arg opens a picker (gcloud | antigravity | aistudio)
   /location [region] show or switch the Vertex region
   /exit              quit
 
@@ -129,14 +137,18 @@ export async function runInteractive(options: InteractiveOptions): Promise<numbe
 	const { config, state, session, bash, cwd } = options;
 	// Reassigned by /location: the region is fixed at client construction.
 	let client = options.client;
+	// Which engine `client` speaks to. Tracked rather than derived from the
+	// client's class, so adding an engine does not turn every check into a
+	// widening chain of instanceof tests.
+	let engine: EngineMode = options.engine;
 	// The engines expose different model ids, so remember the model each was last
 	// using; returning to an engine restores its model instead of discarding it.
 	const modelByEngine = new Map<EngineMode, string>();
-	// The region is bound at client construction and lost while in antigravity
-	// mode, so remember it: returning to gcloud must restore the chosen region
-	// rather than snapping back to the default. When starting in antigravity
-	// mode, seed from the file config so the first switch to gcloud honours the
-	// configured location rather than falling back to the hardcoded default.
+	// The region is bound at client construction and lost while on another
+	// engine, so remember it: returning to gcloud must restore the chosen region
+	// rather than snapping back to the default. When starting elsewhere, seed
+	// from the file config so the first switch to gcloud honours the configured
+	// location rather than falling back to the hardcoded default.
 	let vertexLocation =
 		options.client instanceof VertexClient ? options.client.credentials.location : options.configuredLocation;
 	const terminal = new ProcessTerminal();
@@ -188,11 +200,9 @@ export async function runInteractive(options: InteractiveOptions): Promise<numbe
 		const usage = state.totalUsage;
 		const tokens = usage.input + usage.output;
 		const parts = [config.model];
-		if (client instanceof VertexClient) {
-			parts.push(`${client.credentials.project}/${client.credentials.location}`);
-		} else {
-			parts.push("antigravity");
-		}
+		parts.push(
+			client instanceof VertexClient ? `${client.credentials.project}/${client.credentials.location}` : engine,
+		);
 		parts.push(`${(tokens / 1000).toFixed(1)}k tokens`);
 		const context = contextUsage(state, config.model);
 		if (context > 0) parts.push(`${Math.round(context * 100)}% ctx`);
@@ -225,11 +235,29 @@ export async function runInteractive(options: InteractiveOptions): Promise<numbe
 		tui.requestRender();
 	};
 
+	/**
+	 * Re-read the catalog from the engine that owns it. The Antigravity CLI
+	 * discovers its list once at startup, so there is nothing to re-query there.
+	 */
+	const reloadCatalog = async (refresh: boolean): Promise<boolean> => {
+		if (client instanceof VertexClient) {
+			client.catalog = await loadCatalog(client.credentials, { refresh });
+			return true;
+		}
+		if (client instanceof AiStudioClient) {
+			const key = findAiStudioKey();
+			if (!key) throw new AiStudioKeyNotFoundError();
+			client.catalog = await loadAiStudioCatalog(key.key, { refresh });
+			return true;
+		}
+		return false;
+	};
+
 	const chooseModel = async (onChosen: (id: string) => void = setModel) => {
-		if (!client.catalog && client instanceof VertexClient) {
+		if (!client.catalog) {
 			emit([dim("Discovering models…")]);
 			try {
-				client.catalog = await loadCatalog(client.credentials);
+				await reloadCatalog(false);
 			} catch (error) {
 				emitError(`Could not list models: ${(error as Error).message}`);
 				return;
@@ -344,13 +372,11 @@ export async function runInteractive(options: InteractiveOptions): Promise<numbe
 
 	/** Present the engines as an arrow-key list, mirroring /model. */
 	const chooseEngine = (onChosen: (mode: EngineMode) => void = (mode) => void setEngine(mode)) => {
-		const current = client instanceof VertexClient ? "gcloud" : "antigravity";
-		const items: SelectItem<EngineMode>[] = (
-			[
-				{ label: "gcloud", description: "direct Vertex AI", value: "gcloud" },
-				{ label: "antigravity", description: "route through the Antigravity CLI", value: "antigravity" },
-			] satisfies SelectItem<EngineMode>[]
-		).map((item) => (item.value === current ? { ...item, label: `${item.label} (current)` } : item));
+		const items: SelectItem<EngineMode>[] = ENGINES.map((entry) => ({
+			label: entry.mode === engine ? `${entry.mode} (current)` : entry.mode,
+			description: entry.description,
+			value: entry.mode,
+		}));
 		showOverlay(
 			new SelectList<EngineMode>({
 				title: "Select an engine",
@@ -366,8 +392,7 @@ export async function runInteractive(options: InteractiveOptions): Promise<numbe
 
 	/** Switch engines, rebuilding the client and rediscovering its catalog. */
 	const setEngine = async (mode: EngineMode): Promise<void> => {
-		const current = client instanceof VertexClient ? "gcloud" : "antigravity";
-		if (mode === current) {
+		if (mode === engine) {
 			emit([dim(`Already using ${mode}.`)]);
 			return;
 		}
@@ -378,7 +403,7 @@ export async function runInteractive(options: InteractiveOptions): Promise<numbe
 
 		// Remember what this engine was using so returning to it restores the
 		// model rather than falling back to the default picker.
-		modelByEngine.set(current, config.model);
+		modelByEngine.set(engine, config.model);
 
 		if (mode === "antigravity") {
 			const cliPath = findAntigravityCli();
@@ -393,6 +418,21 @@ export async function runInteractive(options: InteractiveOptions): Promise<numbe
 				client = new AntigravityClient(cliPath, { catalog, pricing: client.pricing });
 			} catch (error) {
 				emitError(`Could not switch to antigravity: ${(error as Error).message}`);
+				return;
+			}
+		} else if (mode === "aistudio") {
+			const key = findAiStudioKey();
+			if (!key) {
+				const error = new AiStudioKeyNotFoundError();
+				emitError([error.message, ...error.hints].join("\n"));
+				return;
+			}
+			emit([dim("Listing models from Google AI Studio…")]);
+			try {
+				const catalog = await loadAiStudioCatalog(key.key);
+				client = new AiStudioClient(key, { catalog, pricing: client.pricing });
+			} catch (error) {
+				emitError(`Could not switch to aistudio: ${(error as Error).message}`);
 				return;
 			}
 		} else {
@@ -412,6 +452,7 @@ export async function runInteractive(options: InteractiveOptions): Promise<numbe
 			}
 		}
 
+		engine = mode;
 		updateStatus();
 		emit([green(`Engine switched to ${mode}`)]);
 
@@ -458,7 +499,7 @@ export async function runInteractive(options: InteractiveOptions): Promise<numbe
 	 */
 	const setLocation = async (location: string) => {
 		if (!(client instanceof VertexClient)) {
-			emit([yellow("Region switching is not available in antigravity mode.")]);
+			emit([yellow(`Region switching is not available in ${engine} mode.`)]);
 			return;
 		}
 		if (busy) {
@@ -573,8 +614,8 @@ export async function runInteractive(options: InteractiveOptions): Promise<numbe
 					chooseEngine();
 					return true;
 				}
-				if (argument !== "gcloud" && argument !== "antigravity") {
-					emitError(`Engine must be "gcloud" or "antigravity" (got "${argument}").`);
+				if (!isEngineMode(argument)) {
+					emitError(`Engine must be one of: ${ENGINES.map((entry) => entry.mode).join(", ")} (got "${argument}").`);
 					return true;
 				}
 				await setEngine(argument);
@@ -582,7 +623,7 @@ export async function runInteractive(options: InteractiveOptions): Promise<numbe
 			}
 			case "location":
 				if (!(client instanceof VertexClient)) {
-					emit([yellow("Region switching is not available in antigravity mode.")]);
+					emit([yellow(`Region switching is not available in ${engine} mode.`)]);
 					return true;
 				}
 				if (!argument) {
@@ -603,22 +644,24 @@ export async function runInteractive(options: InteractiveOptions): Promise<numbe
 				return true;
 			case "models": {
 				const check = argument === "check";
-				if (client instanceof VertexClient) {
-					emit([dim("Querying Vertex AI…")]);
-					try {
-						client.catalog = await loadCatalog(client.credentials, { refresh: argument === "refresh" });
-					} catch (error) {
-						emitError(`Could not list models: ${(error as Error).message}`);
-						return true;
-					}
-				} else {
+				// The Antigravity CLI is asked for its model list at startup and has
+				// no per-model request to probe with, so neither applies there.
+				if (engine === "antigravity") {
 					if (check) {
 						emit([yellow("Model checking is not available in antigravity mode.")]);
 						return true;
 					}
 					emit([dim("Using cached model list.")]);
+				} else {
+					emit([dim(engine === "aistudio" ? "Querying Google AI Studio…" : "Querying Vertex AI…")]);
+					try {
+						await reloadCatalog(argument === "refresh");
+					} catch (error) {
+						emitError(`Could not list models: ${(error as Error).message}`);
+						return true;
+					}
 				}
-				if (check && client instanceof VertexClient && client.catalog) {
+				if (check && client.catalog) {
 					if (busy) {
 						emit([yellow("Finish or interrupt the current turn first (esc).")]);
 						return true;
@@ -956,7 +999,7 @@ export async function runInteractive(options: InteractiveOptions): Promise<numbe
 		return false;
 	});
 
-	printBanner(client, config, cwd);
+	printBanner(client, engine, config, cwd);
 	tui.start();
 	tui.setFocus(editor);
 
@@ -1007,15 +1050,25 @@ function formatDuration(ms: number): string {
 	return parts.join("");
 }
 
-function printBanner(client: ModelClient, config: AgentConfig, cwd: string): void {
+/** One line naming the backend, for the banner subtitle. */
+const ENGINE_SUBTITLES: Record<EngineMode, string> = {
+	gcloud: "coding agent on Google Cloud Vertex AI",
+	antigravity: "coding agent via Antigravity",
+	aistudio: "coding agent on Google AI Studio",
+};
+
+function printBanner(client: ModelClient, engine: EngineMode, config: AgentConfig, cwd: string): void {
 	const entry = client.entryFor(config.model);
 	const publisher = entry ? ` (${entry.publisher})` : "";
-	const subtitle =
-		client instanceof VertexClient ? "coding agent on Google Cloud Vertex AI" : "coding agent via Antigravity";
-	const lines = [`${bold(cyan("jtui"))} ${dim(`· ${subtitle}`)}`, dim(`  model    ${config.model}${publisher}`)];
+	const lines = [
+		`${bold(cyan("jtui"))} ${dim(`· ${ENGINE_SUBTITLES[engine]}`)}`,
+		dim(`  model    ${config.model}${publisher}`),
+	];
 	if (client instanceof VertexClient) {
 		lines.push(dim(`  project  ${client.credentials.project}`));
 		lines.push(dim(`  location ${client.credentials.location}`));
+	} else if (client instanceof AiStudioClient) {
+		lines.push(dim(`  engine   aistudio (API key from ${client.keySource})`));
 	} else {
 		lines.push(dim("  engine   antigravity (Antigravity CLI)"));
 	}

@@ -1,5 +1,5 @@
 import type { CatalogEntry } from "./catalog.ts";
-import type { VertexClient } from "./client.ts";
+import type { ModelClient } from "./engine.ts";
 import type { Context } from "./types.ts";
 
 /** Outcome of sending one real request to a model. */
@@ -101,7 +101,7 @@ function truncate(text: string, limit = 160): string {
  * thinking level here would fail models that reject that particular level and
  * report them as unavailable when a normal run would have worked.
  */
-export async function probeModel(client: VertexClient, id: string, signal?: AbortSignal): Promise<ProbeResult> {
+export async function probeModel(client: ModelClient, id: string, signal?: AbortSignal): Promise<ProbeResult> {
 	try {
 		for await (const event of client.stream(id, PROBE_CONTEXT, {
 			maxOutputTokens: 256,
@@ -134,7 +134,7 @@ export interface ProbeOptions {
  * burst across every model in a project invites rate limiting.
  */
 export async function probeModels(
-	client: VertexClient,
+	client: ModelClient,
 	entries: CatalogEntry[],
 	options: ProbeOptions = {},
 ): Promise<ProbeResult[]> {

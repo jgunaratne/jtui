@@ -78,8 +78,14 @@ describe("parseArgs", () => {
 		expect(args.errors).toEqual([]);
 	});
 
+	it("parses --engine aistudio", () => {
+		const args = parseArgs(["--engine", "aistudio"]);
+		expect(args.engine).toBe("aistudio");
+		expect(args.errors).toEqual([]);
+	});
+
 	it("rejects an invalid engine value", () => {
-		expect(parseArgs(["--engine", "turbo"]).errors[0]).toContain('--engine must be "gcloud" or "antigravity"');
+		expect(parseArgs(["--engine", "turbo"]).errors[0]).toContain("--engine must be one of: gcloud | antigravity");
 	});
 
 	it("reports --engine missing its value", () => {

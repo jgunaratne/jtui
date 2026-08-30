@@ -2,6 +2,7 @@ import { AnthropicApi } from "./api/anthropic.ts";
 import { GeminiApi } from "./api/gemini.ts";
 import type { VertexCredentials } from "./auth.ts";
 import { type CatalogEntry, type ModelApi, type ModelCatalog, supportedModels } from "./catalog.ts";
+import type { ModelClient } from "./engine.ts";
 import { inferApi, type PricingTable } from "./models.ts";
 import type { Context, StreamEvent, StreamOptions } from "./types.ts";
 
@@ -36,7 +37,7 @@ export class UnsupportedModelError extends Error {
  * the Google GenAI API, Claude models through the Anthropic Messages API —
  * behind one streaming interface.
  */
-export class VertexClient {
+export class VertexClient implements ModelClient {
 	readonly credentials: VertexCredentials;
 	catalog: ModelCatalog | undefined;
 	/** Rates in use, so a client rebuilt for another region can inherit them. */
@@ -49,7 +50,7 @@ export class VertexClient {
 		this.catalog = options.catalog;
 		this.pricing = options.pricing ?? {};
 		const rate = (model: string) => this.pricing[model];
-		this.gemini = new GeminiApi(credentials, rate);
+		this.gemini = new GeminiApi({ kind: "vertex", credentials }, rate);
 		this.anthropic = new AnthropicApi(credentials, rate);
 	}
 

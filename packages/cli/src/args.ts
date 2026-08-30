@@ -1,4 +1,4 @@
-import type { ThinkingLevel } from "@jtui/ai";
+import { ENGINES, type EngineMode, isEngineMode, type ThinkingLevel } from "@jtui/ai";
 
 export interface ParsedArgs {
 	command: "run" | "models" | "auth" | "sessions" | "help" | "version";
@@ -10,7 +10,7 @@ export interface ParsedArgs {
 	project?: string;
 	location?: string;
 	thinking?: ThinkingLevel;
-	engine?: "gcloud" | "antigravity";
+	engine?: EngineMode;
 	maxTurns?: number;
 	credentialsFile?: string;
 	/** Resume the most recent session in this directory. */
@@ -33,6 +33,9 @@ export interface ParsedArgs {
 
 const THINKING_LEVELS = new Set<ThinkingLevel>(["off", "low", "medium", "high"]);
 
+/** Engine names as they appear in usage text and error messages. */
+const ENGINE_NAMES = ENGINES.map((engine) => engine.mode).join(" | ");
+
 export const USAGE = `jtui - coding agent backed by Google Cloud Vertex AI
 
 Usage
@@ -52,7 +55,7 @@ Options
       --thinking <level>   off | low | medium | high (default: medium)
       --max-turns <n>      stop after n assistant turns (default: 100)
       --credentials <path> service account key file
-      --engine <mode>      gcloud | antigravity (default: gcloud)
+      --engine <mode>      gcloud | antigravity | aistudio (default: gcloud)
   -c, --continue           resume the most recent session here
       --resume <id>        resume a specific session
       --no-project-context ignore JTUI.md / AGENTS.md / CLAUDE.md
@@ -72,7 +75,11 @@ Authentication
   Or point GOOGLE_APPLICATION_CREDENTIALS at a service account key.
 
 Environment
-  GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION, GOOGLE_APPLICATION_CREDENTIALS`;
+  GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION, GOOGLE_APPLICATION_CREDENTIALS
+  GEMINI_API_KEY (or GOOGLE_AI_STUDIO_API_KEY) for --engine aistudio
+  JTUI_ANTIGRAVITY_CLI for --engine antigravity
+
+  jtui also reads these from ./.env and ~/.jtui/.env; see .env.example.`;
 
 /** Parse argv into options. Unknown flags are reported, not thrown. */
 export function parseArgs(argv: string[]): ParsedArgs {
@@ -167,8 +174,8 @@ export function parseArgs(argv: string[]): ParsedArgs {
 				const value = next(index, argument);
 				index += 1;
 				if (value === undefined) break;
-				if (value !== "gcloud" && value !== "antigravity") {
-					args.errors.push(`--engine must be "gcloud" or "antigravity" (got "${value}")`);
+				if (!isEngineMode(value)) {
+					args.errors.push(`--engine must be one of: ${ENGINE_NAMES} (got "${value}")`);
 					break;
 				}
 				args.engine = value;
