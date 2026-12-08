@@ -1,4 +1,5 @@
 export {
+	AI_STUDIO_KEY_VARIABLES,
 	type AiStudioCatalogOptions,
 	AiStudioClient,
 	type AiStudioClientOptions,

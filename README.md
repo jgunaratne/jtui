@@ -122,6 +122,7 @@ jtui -m claude-opus-4-5 "review this" # any discovered model
 jtui sessions                         # transcripts saved in this directory
 jtui -c                               # resume the most recent session
 jtui --engine aistudio                # use Google AI Studio instead of Vertex
+                                      # (automatic when .env holds an AI Studio key)
 ```
 
 ## Models
@@ -217,7 +218,7 @@ Run from source during development with `./jtui-dev.sh` (same arguments).
 | `--check` | With `models`, call each one and hide the ones that fail |
 | `--no-loop-detection` | Do not end a turn when the model repeats itself |
 | `--no-compaction` | Do not summarize older history as the context fills |
-| `--engine <mode>` | `gcloud`, `antigravity`, or `aistudio` (default `gcloud`) |
+| `--engine <mode>` | `gcloud`, `antigravity`, or `aistudio` (default `gcloud`, or `aistudio` when `.env` holds a key) |
 
 ### Interactive keys
 
@@ -232,23 +233,29 @@ Slash commands: `/help` `/model` `/models [refresh|check]` `/engine` `/location`
 An engine is the backend that serves model requests. `--engine <mode>` picks one for a run,
 `/engine` switches mid-session, and either choice is saved as your default.
 
+With no engine chosen, jtui uses `gcloud` — unless a `.env` file holds an AI Studio key, in which
+case it uses `aistudio`. A key that is only exported in your shell does not change the default
+(`GOOGLE_API_KEY` is often set for other tools); pass `--engine aistudio` to use one.
+
 | Engine | Auth | Models |
 |---|---|---|
-| `gcloud` (default) | Application Default Credentials, billed to a Google Cloud project | Gemini and Claude, from Vertex Model Garden |
+| `gcloud` (default without a `.env` key) | Application Default Credentials, billed to a Google Cloud project | Gemini and Claude, from Vertex Model Garden |
 | `aistudio` | An API key from [AI Studio](https://aistudio.google.com/apikey) | Google models only, as listed for that key |
 | `antigravity` | Handled by the Antigravity CLI | Whatever that CLI offers |
 
 Each engine has its own model catalog, so a model id from one is usually unknown to another. jtui
 remembers the model each engine was last using and restores it when you switch back.
 
-For `aistudio`, put the key in `.env` (see `.env.example`) or export it. `.env` is read from the
+For `aistudio`, put the key in `.env` (see `.env.example`) — that alone selects it — or export it
+and pass `--engine aistudio`. `.env` is read from the
 working directory, then `~/.jtui/.env`, then the `.env` beside the jtui installation, so a key kept
 next to the source is found no matter where you run `jtui` from:
 
 ```bash
 GEMINI_API_KEY=...   # or GOOGLE_AI_STUDIO_API_KEY / AI_STUDIO_API_KEY / GOOGLE_API_KEY
-jtui --engine aistudio auth     # confirms the key works and lists where it came from
-jtui --engine aistudio models   # what that key can call
+jtui auth                       # confirms the key works and which .env it came from
+jtui models                     # what that key can call
+jtui -m <model-id> "hi"         # any id from that list
 ```
 
 AI Studio keys are billed and rate-limited per key, not per project, and free-tier keys have low

@@ -1,5 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentConfig } from "@jtui/agent";
@@ -32,6 +31,7 @@ import {
 } from "@jtui/ai";
 import { parseArgs, USAGE } from "./args.ts";
 import { loadConfig, pickDefaultModel, sessionsDir } from "./config.ts";
+import { aiStudioKeyEnvFile, chooseEngine, envFilePaths, loadEnvFiles, reportEnvSearch } from "./env.ts";
 import { runInteractive } from "./modes/interactive.ts";
 import { runPrint } from "./modes/print.ts";
 import { buildSystemPrompt } from "./system-prompt.ts";
@@ -129,49 +129,6 @@ async function resolveDefaultModel(
 	return { model: pickDefaultModel(supportedModels(checked).map((entry) => entry.id)), catalog: checked };
 }
 
-/**
- * Where jtui looks for `.env`, in precedence order.
- *
- * The last entry is the `.env` beside the installation itself: jtui is normally
- * run from whatever directory you are working in, so a key kept next to the
- * source would otherwise only be found while sitting in that directory.
- */
-function envFilePaths(cwd: string): string[] {
-	const here = dirname(fileURLToPath(import.meta.url));
-	// Resolves for both src/ (dev) and dist/ (built) layouts: packages/cli/<dir>.
-	return [join(cwd, ".env"), join(homedir(), ".jtui", ".env"), join(here, "..", "..", "..", ".env")];
-}
-
-/**
- * Load environment from `.env`, so deployment-specific and sensitive settings
- * (an API key, the Antigravity CLI path) stay out of the committed source.
- *
- * `loadEnvFile` never overwrites a variable already set, so reading them in
- * order gives precedence order: an exported variable wins, then each file in
- * turn. Missing files are ignored.
- */
-function loadEnvFiles(cwd: string): void {
-	for (const path of envFilePaths(cwd)) {
-		try {
-			process.loadEnvFile(path);
-		} catch {
-			// No .env at this location, or it is unreadable; that is fine.
-		}
-	}
-}
-
-/**
- * Say where jtui looked for `.env`, after a setting that belongs there is
- * missing. Without this the advice to "set it in .env" gives no way to tell
- * which `.env` was read.
- */
-function reportEnvSearch(cwd: string): void {
-	process.stderr.write("  Looked for .env in:\n");
-	for (const path of envFilePaths(cwd)) {
-		process.stderr.write(`    ${path}${existsSync(path) ? "" : "  (not found)"}\n`);
-	}
-}
-
 /** Show enough of an API key to identify it, never the whole thing. */
 function maskKey(key: string): string {
 	return key.length <= 8 ? "…" : `${key.slice(0, 4)}…${key.slice(-4)}`;
@@ -201,7 +158,7 @@ export async function main(argv: string[]): Promise<number> {
 	}
 
 	const cwd = process.cwd();
-	loadEnvFiles(cwd);
+	const envOrigins = loadEnvFiles(envFilePaths(cwd));
 	const fileConfig = loadConfig(cwd);
 
 	if (args.command === "sessions") {
@@ -216,7 +173,11 @@ export async function main(argv: string[]): Promise<number> {
 		return 0;
 	}
 
-	const engine: EngineMode = args.engine ?? fileConfig.engine ?? "gcloud";
+	const engine: EngineMode = chooseEngine({
+		...(args.engine ? { flag: args.engine } : {}),
+		...(fileConfig.engine ? { saved: fileConfig.engine } : {}),
+		aiStudioKeyInEnvFile: aiStudioKeyEnvFile(envOrigins) !== undefined,
+	});
 
 	// ---- Antigravity CLI path ----
 	if (engine === "antigravity") {
@@ -283,7 +244,9 @@ export async function main(argv: string[]): Promise<number> {
 				return 1;
 			}
 			process.stdout.write("Google AI Studio API key OK\n");
+			const keyFile = envOrigins.get(key.source);
 			process.stdout.write(`  key  ${key.source} (${maskKey(key.key)})\n`);
+			process.stdout.write(`  from ${keyFile ?? "shell environment"}\n`);
 			return 0;
 		}
 
@@ -335,6 +298,10 @@ export async function main(argv: string[]): Promise<number> {
 	} catch (error) {
 		if (error instanceof VertexAuthError) {
 			reportAuthError(error);
+			const key = findAiStudioKey();
+			if (key) {
+				process.stderr.write(`  An AI Studio key is set (${key.source}); to use it instead: jtui --engine aistudio\n`);
+			}
 			return 1;
 		}
 		throw error;

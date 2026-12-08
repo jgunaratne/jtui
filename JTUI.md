@@ -101,6 +101,9 @@ Do not run `npm run build` unless you are testing the packaged output.
 - Errors from Vertex should be translated in `formatVertexError` so users get an actionable message
   (which project, which location, which command to run) rather than a bare status code.
   `formatAiStudioError` does the same for AI Studio, in terms of the key rather than the project.
+- With no `--engine` and no saved engine, an AI Studio key supplied by a `.env` file selects
+  `aistudio` (`chooseEngine` in `packages/cli/src/env.ts`). A shell-exported key must not: track
+  `.env` origins through `loadEnvFiles`, never infer them from `process.env`.
 - Never print an API key. `jtui auth` shows the variable it came from and a masked value.
 - Secrets and install paths live in `.env`, read from the working directory, then `~/.jtui/.env`,
   then beside the installation. jtui is run from the user's project, not its own checkout, so any

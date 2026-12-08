@@ -24,7 +24,12 @@ const CATALOG_PROJECT = "aistudio";
 const CATALOG_LOCATION = "generativelanguage";
 
 /** Environment variables checked for an AI Studio key, in precedence order. */
-const KEY_VARIABLES = ["GOOGLE_AI_STUDIO_API_KEY", "AI_STUDIO_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"] as const;
+export const AI_STUDIO_KEY_VARIABLES = [
+	"GOOGLE_AI_STUDIO_API_KEY",
+	"AI_STUDIO_API_KEY",
+	"GEMINI_API_KEY",
+	"GOOGLE_API_KEY",
+] as const;
 
 /** A resolved API key and the variable it came from, for display in diagnostics. */
 export interface AiStudioKey {
@@ -41,7 +46,7 @@ export class AiStudioKeyNotFoundError extends Error {
 		this.name = "AiStudioKeyNotFoundError";
 		this.hints = [
 			"Create a key at https://aistudio.google.com/apikey",
-			`Then set one of ${KEY_VARIABLES.join(", ")} in .env (see .env.example).`,
+			`Then set one of ${AI_STUDIO_KEY_VARIABLES.join(", ")} in .env (see .env.example).`,
 			"Or switch to gcloud mode: jtui --engine gcloud",
 		];
 	}
@@ -54,7 +59,7 @@ export class AiStudioKeyNotFoundError extends Error {
  * `.env` and one exported in the shell are found the same way.
  */
 export function findAiStudioKey(): AiStudioKey | undefined {
-	for (const variable of KEY_VARIABLES) {
+	for (const variable of AI_STUDIO_KEY_VARIABLES) {
 		const key = process.env[variable]?.trim();
 		if (key) return { key, source: variable };
 	}
