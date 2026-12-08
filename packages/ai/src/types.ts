@@ -125,8 +125,18 @@ export interface Context {
 	tools?: Tool[];
 }
 
-/** How much the model should think before answering. */
-export type ThinkingLevel = "off" | "low" | "medium" | "high";
+/**
+ * How much the model should think before answering, least to most.
+ *
+ * `xhigh` is honoured by models that accept it (see `supportsXHigh`) and
+ * treated as `high` elsewhere, so it is always safe to request.
+ */
+export const THINKING_LEVELS = ["off", "low", "medium", "high", "xhigh"] as const;
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+
+export function isThinkingLevel(value: string): value is ThinkingLevel {
+	return (THINKING_LEVELS as readonly string[]).includes(value);
+}
 
 export interface StreamOptions {
 	temperature?: number;

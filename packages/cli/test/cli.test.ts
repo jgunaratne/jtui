@@ -50,6 +50,10 @@ describe("parseArgs", () => {
 		expect(parseArgs(["-p"]).errors).toContain("--print requires a prompt");
 	});
 
+	it("accepts xhigh thinking", () => {
+		expect(parseArgs(["--thinking", "xhigh"]).thinking).toBe("xhigh");
+	});
+
 	it("rejects an invalid thinking level", () => {
 		expect(parseArgs(["--thinking", "extreme"]).errors[0]).toContain("--thinking must be one of");
 	});

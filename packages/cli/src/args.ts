@@ -1,4 +1,4 @@
-import { ENGINES, type EngineMode, isEngineMode, type ThinkingLevel } from "@jtui/ai";
+import { ENGINES, type EngineMode, isEngineMode, isThinkingLevel, THINKING_LEVELS, type ThinkingLevel } from "@jtui/ai";
 
 export interface ParsedArgs {
 	command: "run" | "models" | "auth" | "sessions" | "help" | "version";
@@ -31,8 +31,6 @@ export interface ParsedArgs {
 	errors: string[];
 }
 
-const THINKING_LEVELS = new Set<ThinkingLevel>(["off", "low", "medium", "high"]);
-
 /** Engine names as they appear in usage text and error messages. */
 const ENGINE_NAMES = ENGINES.map((engine) => engine.mode).join(" | ");
 
@@ -52,7 +50,8 @@ Options
   -m, --model <id>         model id (Gemini or Claude; see 'jtui models')
       --project <id>       Google Cloud project
       --location <region>  Vertex AI location (default: us-central1)
-      --thinking <level>   off | low | medium | high (default: medium)
+      --thinking <level>   off | low | medium | high | xhigh (default: medium;
+                           xhigh is sent as high to models without it)
       --max-turns <n>      stop after n assistant turns (default: 100)
       --credentials <path> service account key file
       --engine <mode>      aistudio | gcloud | antigravity (default: aistudio when an
@@ -192,11 +191,11 @@ export function parseArgs(argv: string[]): ParsedArgs {
 				const value = next(index, argument);
 				index += 1;
 				if (value === undefined) break;
-				if (!THINKING_LEVELS.has(value as ThinkingLevel)) {
-					args.errors.push(`--thinking must be one of: off, low, medium, high (got "${value}")`);
+				if (!isThinkingLevel(value)) {
+					args.errors.push(`--thinking must be one of: ${THINKING_LEVELS.join(", ")} (got "${value}")`);
 					break;
 				}
-				args.thinking = value as ThinkingLevel;
+				args.thinking = value;
 				break;
 			}
 			case "--max-turns": {

@@ -1,4 +1,4 @@
-import { GeminiApi } from "./api/gemini.ts";
+import { AI_STUDIO_API_VERSION, GeminiApi } from "./api/gemini.ts";
 import {
 	type CatalogEntry,
 	inheritChecks,
@@ -11,7 +11,7 @@ import type { ModelClient } from "./engine.ts";
 import type { PricingTable } from "./models.ts";
 import type { Context, StreamEvent, StreamOptions } from "./types.ts";
 
-const API_BASE = "https://generativelanguage.googleapis.com/v1beta";
+const API_BASE = `https://generativelanguage.googleapis.com/${AI_STUDIO_API_VERSION}`;
 
 /**
  * Catalog coordinates for AI Studio.

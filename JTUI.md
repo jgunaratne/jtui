@@ -68,6 +68,11 @@ Do not run `npm run build` unless you are testing the packaged output.
   `types.ts`. `client.ts` routes; adapters never know about each other.
 - Adapters must not throw for request failures — encode them as a final `done` event with
   `stopReason: "error"` so the agent loop stays uniform.
+- Gemini ids are matched on `gemini-N` anywhere in the id (`geminiMajorVersion`), not only at the
+  start, so prefixed ids from other hosts get Gemini 3+ handling. `xhigh` is clamped to `high`
+  unless `supportsXHigh` (Gemini 4+); never send XHIGH to a model that has not been shown to take it.
+- `@google/genai` 3.x defaults AI Studio to API `v1`; jtui pins `AI_STUDIO_API_VERSION` (`v1beta`)
+  for both the SDK client and model listing. Vertex uses `enterprise: true` (3.x's name for it).
 - Thinking blocks carry provider-specific signatures. When converting history, drop thinking from
   turns produced by a *different* provider (compare `AssistantMessage.model`) — replaying a foreign
   signature is rejected by the API. Both adapters have a test for this.

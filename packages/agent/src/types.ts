@@ -4,6 +4,7 @@ import type {
 	JsonSchema,
 	Message,
 	StopReason,
+	ThinkingLevel,
 	ToolCallContent,
 	Usage,
 	UserContent,
@@ -74,7 +75,7 @@ export interface AgentConfig {
 	/** Run independent tool calls concurrently. Defaults to true. */
 	parallelTools?: boolean;
 	temperature?: number;
-	thinking?: "off" | "low" | "medium" | "high";
+	thinking?: ThinkingLevel;
 	maxOutputTokens?: number;
 	/**
 	 * Cut a turn short when the model starts repeating itself. Defaults to

@@ -220,7 +220,7 @@ Run from source during development with `./jtui-dev.sh` (same arguments).
 | `-m, --model <id>` | Model id; any model from `jtui models` |
 | `--project <id>` | Google Cloud project |
 | `--location <region>` | Vertex location (default `us-central1`; `global` also works) |
-| `--thinking <level>` | `off`, `low`, `medium`, `high` (default `medium`) |
+| `--thinking <level>` | `off`, `low`, `medium`, `high`, `xhigh` (default `medium`; `xhigh` is sent as `high` to models without it) |
 | `--max-turns <n>` | Stop after n assistant turns (default `100`) |
 | `--credentials <path>` | Service account key file |
 | `-c, --continue` / `--resume <id>` | Resume a session |

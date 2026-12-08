@@ -23,6 +23,7 @@ const EFFORT: Record<ThinkingLevel, string> = {
 	low: "low",
 	medium: "medium",
 	high: "high",
+	xhigh: "high",
 };
 
 /** Token budgets for models that predate adaptive thinking. */
@@ -31,6 +32,7 @@ const THINKING_BUDGETS: Record<ThinkingLevel, number> = {
 	low: 2_048,
 	medium: 8_192,
 	high: 16_384,
+	xhigh: 32_000,
 };
 
 /** Convert our tool definitions into Anthropic tool schemas. */

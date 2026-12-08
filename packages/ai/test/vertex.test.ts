@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { convertMessages, convertTools, describeFinish, GeminiApi } from "../src/api/gemini.ts";
+import { buildThinkingConfig, convertMessages, convertTools, describeFinish, GeminiApi } from "../src/api/gemini.ts";
 import { VertexClient } from "../src/client.ts";
 import { formatVertexError } from "../src/errors.ts";
-import { calculateCost, getCapabilities, inferApi } from "../src/models.ts";
+import { calculateCost, geminiMajorVersion, getCapabilities, inferApi } from "../src/models.ts";
 import type { Message, Tool } from "../src/types.ts";
 
 const credentials = {
@@ -191,6 +191,42 @@ describe("capability inference", () => {
 	});
 });
 
+describe("Gemini version detection", () => {
+	it("reads the major version wherever gemini-N sits in the id", () => {
+		expect(geminiMajorVersion("gemini-3-pro-preview")).toBe(3);
+		expect(geminiMajorVersion("gemini-2.5-flash")).toBe(2);
+		expect(geminiMajorVersion("vendor-gemini-4-argon")).toBe(4);
+		expect(geminiMajorVersion("models/gemini-3-flash")).toBe(3);
+		expect(geminiMajorVersion("gemini-flash-latest")).toBeUndefined();
+		expect(geminiMajorVersion("notgemini-3")).toBeUndefined();
+	});
+
+	it("gives prefixed Gemini 3+ ids the categorical thinking style", () => {
+		expect(getCapabilities("vendor-gemini-4-argon", "gemini").thinking).toBe("gemini-level");
+		expect(getCapabilities("gemini-2.5-pro", "gemini").thinking).toBe("gemini-budget");
+		expect(inferApi("vendor-gemini-4-argon")).toBe("gemini");
+	});
+});
+
+describe("xhigh thinking", () => {
+	it("sends XHIGH only to Gemini 4 and newer", () => {
+		expect(buildThinkingConfig("gemini-4-neon", "xhigh").thinkingLevel).toBe("XHIGH");
+		expect(buildThinkingConfig("gemini-3-pro-preview", "xhigh").thinkingLevel).toBe("HIGH");
+	});
+
+	it("uses the dynamic budget on budget-based models", () => {
+		expect(buildThinkingConfig("gemini-2.5-flash", "xhigh").thinkingBudget).toBe(-1);
+	});
+
+	it("leaves the other levels unchanged", () => {
+		expect(buildThinkingConfig("gemini-3-pro-preview", "medium").thinkingLevel).toBe("MEDIUM");
+		expect(buildThinkingConfig("gemini-3-pro-preview", "off")).toMatchObject({
+			includeThoughts: false,
+			thinkingLevel: "MINIMAL",
+		});
+	});
+});
+
 describe("describeFinish", () => {
 	it("treats STOP, MAX_TOKENS and a missing reason as normal endings", () => {
 		expect(describeFinish("STOP", false)).toEqual({ stopReason: "stop" });
@@ -225,6 +261,14 @@ describe("describeFinish", () => {
 			errorMessage: "Gemini stopped with: MISSING_THOUGHT_SIGNATURE.",
 		});
 		expect(outcome.retryable).toBeUndefined();
+	});
+});
+
+describe("GeminiApi SDK options", () => {
+	it("pins AI Studio to v1beta rather than the SDK's v1 default", () => {
+		const api = new GeminiApi({ kind: "aistudio", apiKey: "k" }, () => undefined);
+		const client = (api as unknown as { client: { apiClient: { getApiVersion(): string } } }).client;
+		expect(client.apiClient.getApiVersion()).toBe("v1beta");
 	});
 });
 

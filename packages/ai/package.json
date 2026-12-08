@@ -30,7 +30,7 @@
 	},
 	"dependencies": {
 		"@anthropic-ai/vertex-sdk": "0.19.0",
-		"@google/genai": "2.13.0",
+		"@google/genai": "3.8.0",
 		"google-auth-library": "10.9.1"
 	}
 }

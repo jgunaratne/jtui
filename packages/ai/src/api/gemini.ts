@@ -32,8 +32,9 @@ const THINKING_BUDGETS: Record<ThinkingLevel, number> = {
 	off: 0,
 	low: 4_096,
 	medium: 16_384,
-	// -1 lets the model decide how long to think.
+	// -1 lets the model decide how long to think; budgets have nothing above it.
 	high: -1,
+	xhigh: -1,
 };
 
 const THINKING_LEVELS: Record<ThinkingLevel, GenAiThinkingLevel> = {
@@ -41,6 +42,7 @@ const THINKING_LEVELS: Record<ThinkingLevel, GenAiThinkingLevel> = {
 	low: GenAiThinkingLevel.LOW,
 	medium: GenAiThinkingLevel.MEDIUM,
 	high: GenAiThinkingLevel.HIGH,
+	xhigh: GenAiThinkingLevel.XHIGH,
 };
 
 /** Convert our tool definitions into Gemini function declarations. */
@@ -193,9 +195,12 @@ export function describeFinish(reason: string | undefined, hasToolCalls: boolean
 	};
 }
 
-function buildThinkingConfig(model: string, level: ThinkingLevel): ThinkingConfig {
+export function buildThinkingConfig(model: string, requested: ThinkingLevel): ThinkingConfig {
+	const capabilities = getCapabilities(model, "gemini");
+	// Models without XHIGH reject it, so ask for their highest level instead.
+	const level = requested === "xhigh" && !capabilities.supportsXHigh ? "high" : requested;
 	// Gemini 3 takes a categorical level; earlier models take a token budget.
-	if (getCapabilities(model, "gemini").thinking === "gemini-level") {
+	if (capabilities.thinking === "gemini-level") {
 		return { includeThoughts: level !== "off", thinkingLevel: THINKING_LEVELS[level] };
 	}
 	return { includeThoughts: level !== "off", thinkingBudget: THINKING_BUDGETS[level] };
@@ -222,6 +227,9 @@ export type GeminiTarget =
  * Hiding them for the length of the constructor keeps that quiet without
  * changing what any other code sees.
  */
+/** The Gemini API version jtui speaks on AI Studio; model listing uses the same one. */
+export const AI_STUDIO_API_VERSION = "v1beta";
+
 const SDK_KEY_VARIABLES = ["GOOGLE_API_KEY", "GEMINI_API_KEY"] as const;
 
 function createGenAiClient(target: GeminiTarget): GoogleGenAI {
@@ -230,11 +238,18 @@ function createGenAiClient(target: GeminiTarget): GoogleGenAI {
 	try {
 		return target.kind === "vertex"
 			? new GoogleGenAI({
-					vertexai: true,
+					// SDK 3.x's name for Vertex AI ("Gemini Enterprise"); `vertexai` is the legacy alias.
+					enterprise: true,
 					project: target.credentials.project,
 					location: target.credentials.location,
 				})
-			: new GoogleGenAI({ apiKey: target.apiKey });
+			: new GoogleGenAI({
+					apiKey: target.apiKey,
+					// SDK 3.x defaults AI Studio to v1, which lags v1beta on thinking
+					// levels, thought signatures and preview models. Pin it, which also
+					// keeps GOOGLE_GENAI_API_VERSION in the environment from overriding it.
+					apiVersion: AI_STUDIO_API_VERSION,
+				});
 	} finally {
 		for (const [name, value] of saved) {
 			if (value !== undefined) process.env[name] = value;

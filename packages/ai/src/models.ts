@@ -33,12 +33,14 @@ export interface ModelCapabilities {
 	thinking: ThinkingStyle;
 	/** Whether the model accepts `output_config.effort` (Anthropic only). */
 	supportsEffort: boolean;
+	/** Whether the model accepts a thinking level above `high`; otherwise `xhigh` is sent as `high`. */
+	supportsXHigh: boolean;
 }
 
 /** Decide which API a model id speaks when it is not in the catalog. */
 export function inferApi(id: string): ModelApi | undefined {
 	if (id.startsWith("claude")) return "anthropic";
-	if (id.startsWith("gemini")) return "gemini";
+	if (geminiMajorVersion(id) !== undefined || id.startsWith("gemini")) return "gemini";
 	return undefined;
 }
 
@@ -86,18 +88,37 @@ export function getCapabilities(id: string, api: ModelApi): ModelCapabilities {
 			thinking: adaptive ? "anthropic-adaptive" : "anthropic-budget",
 			// `effort` arrived with the 4.5 generation; older models reject it.
 			supportsEffort: adaptive || version >= 4.5,
+			// Which Claude models take an effort above "high" is not derivable
+			// from the id with confidence, so xhigh is sent as "high".
+			supportsXHigh: false,
 		};
 	}
 	// Gemini 3 takes a categorical thinking level; 2.x takes a token budget.
-	const level = /^gemini-(?:[3-9]|\d{2,})/.test(id);
+	// Aliases without a version (`gemini-flash-latest`) keep the budget, which
+	// newer models still accept.
+	const major = geminiMajorVersion(id);
 	return {
 		id,
 		api,
 		contextWindow: 1_048_576,
 		maxOutputTokens: 65_536,
-		thinking: level ? "gemini-level" : "gemini-budget",
+		thinking: major !== undefined && major >= 3 ? "gemini-level" : "gemini-budget",
 		supportsEffort: false,
+		// The XHIGH level arrived with Gemini 4; Gemini 3 rejects it.
+		supportsXHigh: major !== undefined && major >= 4,
 	};
+}
+
+/**
+ * The major version in a Gemini model id, wherever the `gemini-N` part sits.
+ *
+ * Hosts and gateways often prefix ids (`vendor-gemini-4-argon`,
+ * `models/gemini-3-pro`); anchoring at the start would misread those as
+ * older models and send them the wrong thinking configuration.
+ */
+export function geminiMajorVersion(id: string): number | undefined {
+	const match = /(?:^|[-/_.])gemini-(\d+)(?=$|[-.])/.exec(id);
+	return match?.[1] === undefined ? undefined : Number(match[1]);
 }
 
 /** Estimate request cost, or 0 when no rate is configured for the model. */
