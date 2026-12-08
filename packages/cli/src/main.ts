@@ -31,7 +31,15 @@ import {
 } from "@jtui/ai";
 import { parseArgs, USAGE } from "./args.ts";
 import { loadConfig, pickDefaultModel, sessionsDir } from "./config.ts";
-import { aiStudioKeyEnvFile, chooseEngine, envFilePaths, loadEnvFiles, reportEnvSearch } from "./env.ts";
+import {
+	aiStudioKeyEnvFile,
+	canFallBackToAiStudio,
+	chooseEngine,
+	type EnvOrigins,
+	envFilePaths,
+	loadEnvFiles,
+	reportEnvSearch,
+} from "./env.ts";
 import { runInteractive } from "./modes/interactive.ts";
 import { runPrint } from "./modes/print.ts";
 import { buildSystemPrompt } from "./system-prompt.ts";
@@ -140,6 +148,74 @@ function reportAuthError(error: VertexAuthError): void {
 	for (const hint of error.hints) process.stderr.write(`  ${hint}\n`);
 }
 
+/** Run against Google AI Studio with an API key from the environment or `.env`. */
+async function runAiStudio(
+	args: ReturnType<typeof parseArgs>,
+	fileConfig: ReturnType<typeof loadConfig>,
+	cwd: string,
+	envOrigins: EnvOrigins,
+): Promise<number> {
+	const key = findAiStudioKey();
+	if (!key) {
+		const error = new AiStudioKeyNotFoundError();
+		process.stderr.write(`jtui: ${error.message}\n`);
+		for (const hint of error.hints) process.stderr.write(`  ${hint}\n`);
+		reportEnvSearch(cwd);
+		return 1;
+	}
+
+	if (args.command === "auth") {
+		try {
+			await verifyAiStudioKey(key.key);
+		} catch (error) {
+			process.stderr.write(`jtui: AI Studio API key is not usable: ${(error as Error).message}\n`);
+			process.stderr.write("  Create or check a key at https://aistudio.google.com/apikey\n");
+			return 1;
+		}
+		process.stdout.write("Google AI Studio API key OK\n");
+		const keyFile = envOrigins.get(key.source);
+		process.stdout.write(`  key  ${key.source} (${maskKey(key.key)})\n`);
+		process.stdout.write(`  from ${keyFile ?? "shell environment"}\n`);
+		return 0;
+	}
+
+	let catalog: ModelCatalog | undefined;
+	try {
+		catalog = await loadAiStudioCatalog(key.key, { refresh: args.refresh });
+	} catch (error) {
+		if (args.command === "models") {
+			process.stderr.write(`jtui: could not list models: ${(error as Error).message}\n`);
+			return 1;
+		}
+		// A run can still proceed with an explicit model id.
+		process.stderr.write(`jtui: model discovery failed (${(error as Error).message})\n`);
+	}
+
+	const client: ModelClient = new AiStudioClient(key, {
+		...(catalog ? { catalog } : {}),
+		...(fileConfig.pricing ? { pricing: fileConfig.pricing } : {}),
+	});
+
+	if (args.command === "models") {
+		if (!catalog) return 1;
+		if (args.check) catalog = await checkModels(client, catalog);
+		client.catalog = catalog;
+		printModels(catalog);
+		return 0;
+	}
+
+	// The key-scoped listing only returns models the key may call, so unlike
+	// Model Garden it needs no probing before a default can be trusted.
+	const available = catalog ? supportedModels(catalog).map((entry) => entry.id) : [];
+	const model = configuredModel(args, fileConfig, catalog) ?? pickDefaultModel(available);
+	if (!model) {
+		process.stderr.write("jtui: no usable model found. Run 'jtui models' to see what this key can call.\n");
+		return 1;
+	}
+
+	return runWithClient(client, "aistudio", model, args, fileConfig, cwd);
+}
+
 export async function main(argv: string[]): Promise<number> {
 	const args = parseArgs(argv);
 
@@ -225,67 +301,7 @@ export async function main(argv: string[]): Promise<number> {
 	}
 
 	// ---- Google AI Studio path ----
-	if (engine === "aistudio") {
-		const key = findAiStudioKey();
-		if (!key) {
-			const error = new AiStudioKeyNotFoundError();
-			process.stderr.write(`jtui: ${error.message}\n`);
-			for (const hint of error.hints) process.stderr.write(`  ${hint}\n`);
-			reportEnvSearch(cwd);
-			return 1;
-		}
-
-		if (args.command === "auth") {
-			try {
-				await verifyAiStudioKey(key.key);
-			} catch (error) {
-				process.stderr.write(`jtui: AI Studio API key is not usable: ${(error as Error).message}\n`);
-				process.stderr.write("  Create or check a key at https://aistudio.google.com/apikey\n");
-				return 1;
-			}
-			process.stdout.write("Google AI Studio API key OK\n");
-			const keyFile = envOrigins.get(key.source);
-			process.stdout.write(`  key  ${key.source} (${maskKey(key.key)})\n`);
-			process.stdout.write(`  from ${keyFile ?? "shell environment"}\n`);
-			return 0;
-		}
-
-		let catalog: ModelCatalog | undefined;
-		try {
-			catalog = await loadAiStudioCatalog(key.key, { refresh: args.refresh });
-		} catch (error) {
-			if (args.command === "models") {
-				process.stderr.write(`jtui: could not list models: ${(error as Error).message}\n`);
-				return 1;
-			}
-			// A run can still proceed with an explicit model id.
-			process.stderr.write(`jtui: model discovery failed (${(error as Error).message})\n`);
-		}
-
-		const client: ModelClient = new AiStudioClient(key, {
-			...(catalog ? { catalog } : {}),
-			...(fileConfig.pricing ? { pricing: fileConfig.pricing } : {}),
-		});
-
-		if (args.command === "models") {
-			if (!catalog) return 1;
-			if (args.check) catalog = await checkModels(client, catalog);
-			client.catalog = catalog;
-			printModels(catalog);
-			return 0;
-		}
-
-		// The key-scoped listing only returns models the key may call, so unlike
-		// Model Garden it needs no probing before a default can be trusted.
-		const available = catalog ? supportedModels(catalog).map((entry) => entry.id) : [];
-		const model = configuredModel(args, fileConfig, catalog) ?? pickDefaultModel(available);
-		if (!model) {
-			process.stderr.write("jtui: no usable model found. Run 'jtui models' to see what this key can call.\n");
-			return 1;
-		}
-
-		return runWithClient(client, engine, model, args, fileConfig, cwd);
-	}
+	if (engine === "aistudio") return runAiStudio(args, fileConfig, cwd, envOrigins);
 
 	// ---- gcloud (Vertex AI) path ----
 	let credentials: Awaited<ReturnType<typeof verifyCredentials>>;
@@ -297,8 +313,17 @@ export async function main(argv: string[]): Promise<number> {
 		});
 	} catch (error) {
 		if (error instanceof VertexAuthError) {
-			reportAuthError(error);
 			const key = findAiStudioKey();
+			if (key && canFallBackToAiStudio(args)) {
+				// gcloud was only the default, and an AI Studio key is at hand:
+				// use it rather than failing a run the user never tied to Vertex.
+				process.stderr.write(`jtui: Google Cloud credentials unavailable (${error.message})\n`);
+				process.stderr.write(
+					`  Falling back to Google AI Studio with ${key.source}. Use --engine gcloud to disable this.\n`,
+				);
+				return runAiStudio(args, fileConfig, cwd, envOrigins);
+			}
+			reportAuthError(error);
 			if (key) {
 				process.stderr.write(`  An AI Studio key is set (${key.source}); to use it instead: jtui --engine aistudio\n`);
 			}

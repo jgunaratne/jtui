@@ -78,7 +78,8 @@ Authentication
 Environment
   GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION, GOOGLE_APPLICATION_CREDENTIALS
   GEMINI_API_KEY (or GOOGLE_AI_STUDIO_API_KEY) for --engine aistudio; set in .env,
-  it makes aistudio the default engine
+  it makes aistudio the default engine. Any AI Studio key is also used when gcloud
+  credentials are unavailable, unless --engine gcloud is given
   JTUI_ANTIGRAVITY_CLI for --engine antigravity
 
   jtui also reads these from ./.env and ~/.jtui/.env; see .env.example.`;

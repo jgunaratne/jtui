@@ -237,6 +237,10 @@ With no engine chosen, jtui uses `gcloud` — unless a `.env` file holds an AI S
 case it uses `aistudio`. A key that is only exported in your shell does not change the default
 (`GOOGLE_API_KEY` is often set for other tools); pass `--engine aistudio` to use one.
 
+If `gcloud` is in use but Google Cloud credentials are unavailable, jtui falls back to `aistudio`
+when any AI Studio key is set, shell-exported or in `.env`. It does not fall back when you asked for
+Vertex explicitly: `--engine gcloud`, `--project`, `--location` or `--credentials`.
+
 | Engine | Auth | Models |
 |---|---|---|
 | `gcloud` (default without a `.env` key) | Application Default Credentials, billed to a Google Cloud project | Gemini and Claude, from Vertex Model Garden |

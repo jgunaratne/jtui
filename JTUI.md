@@ -104,6 +104,8 @@ Do not run `npm run build` unless you are testing the packaged output.
 - With no `--engine` and no saved engine, an AI Studio key supplied by a `.env` file selects
   `aistudio` (`chooseEngine` in `packages/cli/src/env.ts`). A shell-exported key must not: track
   `.env` origins through `loadEnvFiles`, never infer them from `process.env`.
+- When gcloud credentials fail and any AI Studio key is set, the CLI falls back to `aistudio`
+  unless `canFallBackToAiStudio` says Vertex was requested explicitly. Keep that check in one place.
 - Never print an API key. `jtui auth` shows the variable it came from and a masked value.
 - Secrets and install paths live in `.env`, read from the working directory, then `~/.jtui/.env`,
   then beside the installation. jtui is run from the user's project, not its own checkout, so any

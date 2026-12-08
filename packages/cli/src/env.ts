@@ -80,6 +80,23 @@ export function chooseEngine(options: {
 }
 
 /**
+ * Whether a run that defaulted to gcloud may fall back to AI Studio when
+ * Google Cloud credentials are unavailable.
+ *
+ * Not when the user asked for Vertex: `--engine gcloud`, or any flag that only
+ * means something there (`--project`, `--location`, `--credentials`). A saved
+ * gcloud default does allow it — it is a preference, not a demand for this run.
+ */
+export function canFallBackToAiStudio(args: {
+	engine?: EngineMode;
+	project?: string;
+	location?: string;
+	credentialsFile?: string;
+}): boolean {
+	return args.engine !== "gcloud" && !args.project && !args.location && !args.credentialsFile;
+}
+
+/**
  * Say where jtui looked for `.env`, after a setting that belongs there is
  * missing. Without this the advice to "set it in .env" gives no way to tell
  * which `.env` was read.

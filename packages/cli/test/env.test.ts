@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { aiStudioKeyEnvFile, chooseEngine, loadEnvFiles } from "../src/env.ts";
+import { aiStudioKeyEnvFile, canFallBackToAiStudio, chooseEngine, loadEnvFiles } from "../src/env.ts";
 
 const KEY_VARIABLES = ["GOOGLE_AI_STUDIO_API_KEY", "AI_STUDIO_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"];
 const TOUCHED = [...KEY_VARIABLES, "JTUI_TEST_SETTING"];
@@ -83,5 +83,18 @@ describe("chooseEngine", () => {
 		expect(chooseEngine({ flag: "gcloud", aiStudioKeyInEnvFile: true })).toBe("gcloud");
 		expect(chooseEngine({ saved: "antigravity", aiStudioKeyInEnvFile: true })).toBe("antigravity");
 		expect(chooseEngine({ flag: "aistudio", saved: "gcloud", aiStudioKeyInEnvFile: false })).toBe("aistudio");
+	});
+});
+
+describe("canFallBackToAiStudio", () => {
+	it("allows the fallback when gcloud was only the default", () => {
+		expect(canFallBackToAiStudio({})).toBe(true);
+	});
+
+	it("refuses when the user asked for Vertex explicitly", () => {
+		expect(canFallBackToAiStudio({ engine: "gcloud" })).toBe(false);
+		expect(canFallBackToAiStudio({ project: "my-project" })).toBe(false);
+		expect(canFallBackToAiStudio({ location: "global" })).toBe(false);
+		expect(canFallBackToAiStudio({ credentialsFile: "/key.json" })).toBe(false);
 	});
 });
