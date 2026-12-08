@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { convertMessages, convertTools, GeminiApi } from "../src/api/gemini.ts";
+import { convertMessages, convertTools, describeFinish, GeminiApi } from "../src/api/gemini.ts";
 import { VertexClient } from "../src/client.ts";
 import { formatVertexError } from "../src/errors.ts";
 import { calculateCost, getCapabilities, inferApi } from "../src/models.ts";
@@ -188,6 +188,95 @@ describe("capability inference", () => {
 		expect(getCapabilities("gemini-3-pro-preview", "gemini").thinking).toBe("gemini-level");
 		expect(getCapabilities("gemini-3.5-flash", "gemini").thinking).toBe("gemini-level");
 		expect(getCapabilities("gemini-2.5-pro", "gemini").thinking).toBe("gemini-budget");
+	});
+});
+
+describe("describeFinish", () => {
+	it("treats STOP, MAX_TOKENS and a missing reason as normal endings", () => {
+		expect(describeFinish("STOP", false)).toEqual({ stopReason: "stop" });
+		expect(describeFinish(undefined, false)).toEqual({ stopReason: "stop" });
+		expect(describeFinish("MAX_TOKENS", false)).toEqual({ stopReason: "maxTokens" });
+	});
+
+	it("reports a tool call turn as toolUse whatever the reason", () => {
+		expect(describeFinish("MALFORMED_FUNCTION_CALL", true).stopReason).toBe("toolUse");
+	});
+
+	it("names the reason when the response or the prompt is blocked", () => {
+		expect(describeFinish("SAFETY", false)).toMatchObject({
+			stopReason: "safety",
+			errorMessage: expect.stringContaining("SAFETY"),
+		});
+		expect(describeFinish(undefined, false, "PROHIBITED_CONTENT")).toMatchObject({
+			stopReason: "safety",
+			errorMessage: expect.stringContaining("prompt (PROHIBITED_CONTENT)"),
+		});
+	});
+
+	it("turns a malformed response into a retryable error, not a silent stop", () => {
+		expect(describeFinish("MALFORMED_FUNCTION_CALL", false)).toMatchObject({ stopReason: "error", retryable: true });
+		expect(describeFinish("MALFORMED_RESPONSE", false)).toMatchObject({ stopReason: "error", retryable: true });
+	});
+
+	it("reports reasons this SDK does not know as errors", () => {
+		const outcome = describeFinish("MISSING_THOUGHT_SIGNATURE", false);
+		expect(outcome).toMatchObject({
+			stopReason: "error",
+			errorMessage: "Gemini stopped with: MISSING_THOUGHT_SIGNATURE.",
+		});
+		expect(outcome.retryable).toBeUndefined();
+	});
+});
+
+describe("GeminiApi malformed-response retry", () => {
+	/** A GeminiApi whose SDK call replays one canned stream per request. */
+	function stubbed(responses: object[][]): { api: GeminiApi; calls: () => number } {
+		const api = new GeminiApi({ kind: "aistudio", apiKey: "k" }, () => undefined);
+		let calls = 0;
+		const client = (api as unknown as { client: { models: { generateContentStream: unknown } } }).client;
+		client.models.generateContentStream = async () => {
+			const chunks = responses[calls++] ?? [];
+			return (async function* () {
+				yield* chunks;
+			})();
+		};
+		return { api, calls: () => calls };
+	}
+
+	async function run(api: GeminiApi) {
+		const events = [];
+		for await (const event of api.stream("gemini-test", { messages: [] })) events.push(event);
+		return events;
+	}
+
+	const malformed = { candidates: [{ finishReason: "MALFORMED_FUNCTION_CALL" }] };
+	const answer = { candidates: [{ content: { parts: [{ text: "fixed" }] }, finishReason: "STOP" }] };
+
+	it("retries once, silently, when the model returns nothing usable", async () => {
+		const { api, calls } = stubbed([[malformed], [answer]]);
+		const events = await run(api);
+		expect(calls()).toBe(2);
+		expect(events.at(-1)).toMatchObject({ type: "done", message: { stopReason: "stop" } });
+	});
+
+	it("reports the error after a second malformed response", async () => {
+		const { api, calls } = stubbed([[malformed], [malformed]]);
+		const events = await run(api);
+		expect(calls()).toBe(2);
+		expect(events.at(-1)).toMatchObject({
+			type: "done",
+			message: { stopReason: "error", errorMessage: "Gemini stopped with: MALFORMED_FUNCTION_CALL." },
+		});
+	});
+
+	it("does not retry once text has been shown", async () => {
+		const partial = {
+			candidates: [{ content: { parts: [{ text: "half" }] }, finishReason: "MALFORMED_FUNCTION_CALL" }],
+		};
+		const { api, calls } = stubbed([[partial], [answer]]);
+		const events = await run(api);
+		expect(calls()).toBe(1);
+		expect(events.at(-1)).toMatchObject({ type: "done", message: { stopReason: "error" } });
 	});
 });
 

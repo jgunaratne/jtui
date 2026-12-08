@@ -182,6 +182,19 @@ describe("TUI input routing", () => {
 		terminal.send("second\x1b[201~");
 		expect(editor.getText()).toBe("first second");
 	});
+
+	it("finds a paste end marker split across reads", () => {
+		const terminal = new MemoryTerminal(40, 10);
+		const tui = new TUI(terminal);
+		const editor = new Editor();
+		tui.root.add(editor);
+		tui.start();
+		tui.setFocus(editor);
+
+		terminal.send("\x1b[200~pasted\x1b[20");
+		terminal.send("1~ typed");
+		expect(editor.getText()).toBe("pasted typed");
+	});
 });
 
 describe("key parsing", () => {
@@ -253,6 +266,21 @@ describe("Editor", () => {
 		editor.pushHistory("previous command");
 		editor.handleInput(parseKey("\x1b[A"), "\x1b[A");
 		expect(editor.getText()).toBe("previous command");
+	});
+
+	it("moves a repeated prompt to the most recent history slot", () => {
+		const editor = new Editor();
+		editor.pushHistory("first");
+		editor.pushHistory("second");
+		editor.pushHistory("first");
+		const up = () => editor.handleInput(parseKey("\x1b[A"), "\x1b[A");
+		up();
+		expect(editor.getText()).toBe("first");
+		up();
+		expect(editor.getText()).toBe("second");
+		up();
+		// "first" is held once, so there is nothing older to recall.
+		expect(editor.getText()).toBe("second");
 	});
 
 	it("places the cursor marker at the caret", () => {

@@ -225,6 +225,22 @@ describe("runAgent", () => {
 		expect(events.at(-1)).toMatchObject({ type: "turn_end", reason: "error" });
 	});
 
+	it("surfaces a safety block instead of ending silently", async () => {
+		const blocked = assistant([], "safety");
+		blocked.errorMessage = "Gemini blocked the response (SAFETY).";
+		const { client } = fakeClient([blocked]);
+		const events = await collect(runAgent(client, config(), createState(), "go", new AbortController().signal));
+
+		expect(events.find((event) => event.type === "error")).toMatchObject({ message: blocked.errorMessage });
+		expect(events.at(-1)).toMatchObject({ type: "turn_end", reason: "safety" });
+	});
+
+	it("explains a safety stop that carries no message", async () => {
+		const { client } = fakeClient([assistant([], "safety")]);
+		const events = await collect(runAgent(client, config(), createState(), "go", new AbortController().signal));
+		expect(JSON.stringify(events.find((event) => event.type === "error"))).toContain("safety filters");
+	});
+
 	it("does not start when already aborted", async () => {
 		const controller = new AbortController();
 		controller.abort();

@@ -272,15 +272,20 @@ export class TUI {
 		let rest = data;
 		while (rest.length > 0) {
 			if (this.pasteBuffer !== undefined) {
-				const end = rest.indexOf(PASTE_END);
+				// The end marker can be split across reads, so search the new chunk
+				// together with the buffer's last few characters. Only that tail is
+				// rescanned, so a large paste stays linear in its size.
+				const carry = Math.min(this.pasteBuffer.length, PASTE_END.length - 1);
+				const window = this.pasteBuffer.slice(this.pasteBuffer.length - carry) + rest;
+				const end = window.indexOf(PASTE_END);
 				if (end === -1) {
 					this.pasteBuffer += rest;
 					return;
 				}
-				this.pasteBuffer += rest.slice(0, end);
-				this.deliverPaste(this.pasteBuffer);
+				const paste = this.pasteBuffer.slice(0, this.pasteBuffer.length - carry) + window.slice(0, end);
 				this.pasteBuffer = undefined;
-				rest = rest.slice(end + PASTE_END.length);
+				this.deliverPaste(paste);
+				rest = window.slice(end + PASTE_END.length);
 				continue;
 			}
 			const start = rest.indexOf(PASTE_START);

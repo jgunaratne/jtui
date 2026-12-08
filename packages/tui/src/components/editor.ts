@@ -115,7 +115,10 @@ export class Editor implements Focusable {
 	/** Add an entry to the recallable input history. */
 	pushHistory(entry: string): void {
 		if (entry.trim().length === 0) return;
-		if (this.history.at(-1) === entry) return;
+		// A repeated prompt moves to the most recent slot instead of appearing
+		// twice, so up-arrow reaches it first and history holds each prompt once.
+		const existing = this.history.indexOf(entry);
+		if (existing !== -1) this.history.splice(existing, 1);
 		this.history.push(entry);
 		this.historyIndex = -1;
 	}

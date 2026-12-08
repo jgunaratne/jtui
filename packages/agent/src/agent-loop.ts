@@ -207,6 +207,13 @@ export async function* runAgent(
 			yield { type: "turn_end", reason: "error", usage: assistantMessage.usage };
 			return;
 		}
+		if (assistantMessage.stopReason === "safety") {
+			// A block ends the turn with little or no content; without a message
+			// the screen just goes quiet and the user cannot tell why.
+			yield { type: "error", message: assistantMessage.errorMessage ?? "The response was blocked by safety filters." };
+			yield { type: "turn_end", reason: "safety", usage: assistantMessage.usage };
+			return;
+		}
 		if (assistantMessage.stopReason === "aborted") {
 			yield { type: "turn_end", reason: "aborted", usage: assistantMessage.usage };
 			return;

@@ -141,20 +141,56 @@ export function convertMessages(messages: Message[]): Content[] {
 	return contents;
 }
 
-function mapStopReason(reason: FinishReason | undefined, hasToolCalls: boolean): StopReason {
-	if (hasToolCalls) return "toolUse";
-	switch (reason) {
-		case FinishReason.MAX_TOKENS:
-			return "maxTokens";
-		case FinishReason.SAFETY:
-		case FinishReason.RECITATION:
-		case FinishReason.PROHIBITED_CONTENT:
-		case FinishReason.SPII:
-		case FinishReason.BLOCKLIST:
-			return "safety";
-		default:
-			return "stop";
+/** How a Gemini turn ended, as jtui reports it. */
+export interface GeminiOutcome {
+	stopReason: StopReason;
+	/** Shown to the user when the turn did not end normally. */
+	errorMessage?: string;
+	/** A transient model fault worth one silent retry when nothing was streamed yet. */
+	retryable?: boolean;
+}
+
+/** Finish reasons that block content; reported as a safety stop with the reason. */
+const SAFETY_REASONS = new Set<string>([
+	FinishReason.SAFETY,
+	FinishReason.RECITATION,
+	FinishReason.PROHIBITED_CONTENT,
+	FinishReason.SPII,
+	FinishReason.BLOCKLIST,
+	FinishReason.IMAGE_SAFETY,
+	FinishReason.IMAGE_PROHIBITED_CONTENT,
+	FinishReason.IMAGE_RECITATION,
+	"MODEL_ARMOR",
+]);
+
+/** Model-side faults that usually succeed on a second try. */
+const RETRYABLE_REASONS = new Set<string>([FinishReason.MALFORMED_FUNCTION_CALL, "MALFORMED_RESPONSE"]);
+
+/**
+ * Map a Gemini finish reason (and any prompt block) to a stop reason.
+ *
+ * Only STOP, MAX_TOKENS and a missing reason are normal endings. Anything else —
+ * a block, a malformed tool call, or a reason this SDK version does not know,
+ * such as MISSING_THOUGHT_SIGNATURE — must not pass as a quiet "stop", or the
+ * turn simply ends with nothing on screen.
+ */
+export function describeFinish(reason: string | undefined, hasToolCalls: boolean, blockReason?: string): GeminiOutcome {
+	if (hasToolCalls) return { stopReason: "toolUse" };
+	if (blockReason && blockReason !== "BLOCKED_REASON_UNSPECIFIED") {
+		return { stopReason: "safety", errorMessage: `Gemini blocked the prompt (${blockReason}).` };
 	}
+	if (reason === undefined || reason === FinishReason.STOP || reason === FinishReason.FINISH_REASON_UNSPECIFIED) {
+		return { stopReason: "stop" };
+	}
+	if (reason === FinishReason.MAX_TOKENS) return { stopReason: "maxTokens" };
+	if (SAFETY_REASONS.has(reason)) {
+		return { stopReason: "safety", errorMessage: `Gemini blocked the response (${reason}).` };
+	}
+	return {
+		stopReason: "error",
+		errorMessage: `Gemini stopped with: ${reason}.`,
+		...(RETRYABLE_REASONS.has(reason) ? { retryable: true } : {}),
+	};
 }
 
 function buildThinkingConfig(model: string, level: ThinkingLevel): ThinkingConfig {
@@ -235,113 +271,126 @@ export class GeminiApi {
 		yield { type: "start", model };
 
 		const info = getCapabilities(model, "gemini");
-		const content: AssistantContent[] = [];
-		const toolCalls: ToolCallContent[] = [];
-		let text = "";
-		let thinking = "";
-		let thinkingSignature: string | undefined;
-		let finishReason: FinishReason | undefined;
-		let usage: Usage = { input: 0, output: 0, cacheRead: 0, thinking: 0, costUsd: 0 };
+		// One silent retry for a malformed response, only while nothing has been
+		// shown: once text has streamed, a retry would print the answer twice.
+		for (let attempt = 0; ; attempt++) {
+			let emitted = false;
+			const content: AssistantContent[] = [];
+			const toolCalls: ToolCallContent[] = [];
+			let text = "";
+			let thinking = "";
+			let thinkingSignature: string | undefined;
+			let finishReason: string | undefined;
+			let blockReason: string | undefined;
+			let usage: Usage = { input: 0, output: 0, cacheRead: 0, thinking: 0, costUsd: 0 };
 
-		const flushText = (): void => {
-			if (thinking.length > 0) {
-				content.push({
-					type: "thinking",
-					text: thinking,
-					...(thinkingSignature ? { signature: thinkingSignature } : {}),
-				});
-				thinking = "";
-				thinkingSignature = undefined;
-			}
-			if (text.length > 0) {
-				content.push({ type: "text", text });
-				text = "";
-			}
-		};
-
-		try {
-			const config: GenerateContentConfig = {
-				...(context.systemPrompt ? { systemInstruction: context.systemPrompt } : {}),
-				...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
-				...(options.topP !== undefined ? { topP: options.topP } : {}),
-				maxOutputTokens: options.maxOutputTokens ?? info.maxOutputTokens,
-				...(context.tools?.length ? { tools: [{ functionDeclarations: convertTools(context.tools) }] } : {}),
-				thinkingConfig: buildThinkingConfig(model, options.thinking ?? "medium"),
-				...(options.signal ? { abortSignal: options.signal } : {}),
+			const flushText = (): void => {
+				if (thinking.length > 0) {
+					content.push({
+						type: "thinking",
+						text: thinking,
+						...(thinkingSignature ? { signature: thinkingSignature } : {}),
+					});
+					thinking = "";
+					thinkingSignature = undefined;
+				}
+				if (text.length > 0) {
+					content.push({ type: "text", text });
+					text = "";
+				}
 			};
 
-			const stream = await this.client.models.generateContentStream({
-				model,
-				contents: convertMessages(context.messages),
-				config,
-			});
+			try {
+				const config: GenerateContentConfig = {
+					...(context.systemPrompt ? { systemInstruction: context.systemPrompt } : {}),
+					...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
+					...(options.topP !== undefined ? { topP: options.topP } : {}),
+					maxOutputTokens: options.maxOutputTokens ?? info.maxOutputTokens,
+					...(context.tools?.length ? { tools: [{ functionDeclarations: convertTools(context.tools) }] } : {}),
+					thinkingConfig: buildThinkingConfig(model, options.thinking ?? "medium"),
+					...(options.signal ? { abortSignal: options.signal } : {}),
+				};
 
-			for await (const chunk of stream) {
-				if (options.signal?.aborted) break;
-				usage = this.readUsage(chunk, info.id, usage);
-				const candidate = chunk.candidates?.[0];
-				if (candidate?.finishReason) finishReason = candidate.finishReason;
+				const stream = await this.client.models.generateContentStream({
+					model,
+					contents: convertMessages(context.messages),
+					config,
+				});
 
-				for (const part of candidate?.content?.parts ?? []) {
-					if (part.functionCall) {
-						// Tool calls close out any pending text so ordering is preserved.
-						flushText();
-						const call: ToolCallContent = {
-							type: "toolCall",
-							id: part.functionCall.id ?? `call_${toolCalls.length}_${part.functionCall.name ?? "tool"}`,
-							name: part.functionCall.name ?? "",
-							arguments: part.functionCall.args ?? {},
-							...(part.thoughtSignature ? { thoughtSignature: part.thoughtSignature } : {}),
-						};
-						toolCalls.push(call);
-						content.push(call);
-						yield { type: "tool_call", toolCall: call };
-						continue;
-					}
-					if (part.inlineData?.data) {
-						// Image models answer with bytes, not text. Close out any
-						// pending text so the image lands in reading order.
-						flushText();
-						const image: ImageContent = {
-							type: "image",
-							data: part.inlineData.data,
-							mimeType: part.inlineData.mimeType ?? "image/png",
-						};
-						content.push(image);
-						yield { type: "image", image };
-						continue;
-					}
-					if (part.text === undefined || part.text.length === 0) continue;
-					if (part.thought) {
-						thinking += part.text;
-						if (part.thoughtSignature) thinkingSignature = part.thoughtSignature;
-						yield { type: "thinking_delta", delta: part.text };
-					} else {
-						text += part.text;
-						yield { type: "text_delta", delta: part.text };
+				for await (const chunk of stream) {
+					if (options.signal?.aborted) break;
+					usage = this.readUsage(chunk, info.id, usage);
+					if (chunk.promptFeedback?.blockReason) blockReason = chunk.promptFeedback.blockReason;
+					const candidate = chunk.candidates?.[0];
+					if (candidate?.finishReason) finishReason = candidate.finishReason;
+
+					for (const part of candidate?.content?.parts ?? []) {
+						if (part.functionCall) {
+							// Tool calls close out any pending text so ordering is preserved.
+							flushText();
+							const call: ToolCallContent = {
+								type: "toolCall",
+								id: part.functionCall.id ?? `call_${toolCalls.length}_${part.functionCall.name ?? "tool"}`,
+								name: part.functionCall.name ?? "",
+								arguments: part.functionCall.args ?? {},
+								...(part.thoughtSignature ? { thoughtSignature: part.thoughtSignature } : {}),
+							};
+							toolCalls.push(call);
+							content.push(call);
+							emitted = true;
+							yield { type: "tool_call", toolCall: call };
+							continue;
+						}
+						if (part.inlineData?.data) {
+							// Image models answer with bytes, not text. Close out any
+							// pending text so the image lands in reading order.
+							flushText();
+							const image: ImageContent = {
+								type: "image",
+								data: part.inlineData.data,
+								mimeType: part.inlineData.mimeType ?? "image/png",
+							};
+							content.push(image);
+							emitted = true;
+							yield { type: "image", image };
+							continue;
+						}
+						if (part.text === undefined || part.text.length === 0) continue;
+						emitted = true;
+						if (part.thought) {
+							thinking += part.text;
+							if (part.thoughtSignature) thinkingSignature = part.thoughtSignature;
+							yield { type: "thinking_delta", delta: part.text };
+						} else {
+							text += part.text;
+							yield { type: "text_delta", delta: part.text };
+						}
 					}
 				}
-			}
 
-			flushText();
+				flushText();
 
-			if (options.signal?.aborted) {
-				yield { type: "done", message: this.finish(content, "aborted", usage, model) };
+				if (options.signal?.aborted) {
+					yield { type: "done", message: this.finish(content, "aborted", usage, model) };
+					return;
+				}
+				const outcome = describeFinish(finishReason, toolCalls.length > 0, blockReason);
+				if (outcome.retryable && !emitted && attempt === 0) continue;
+				const message = this.finish(content, outcome.stopReason, usage, model);
+				if (outcome.errorMessage) message.errorMessage = outcome.errorMessage;
+				yield { type: "done", message };
+				return;
+			} catch (error) {
+				flushText();
+				if (options.signal?.aborted || isAbortError(error)) {
+					yield { type: "done", message: this.finish(content, "aborted", usage, model) };
+					return;
+				}
+				const message = this.finish(content, "error", usage, model);
+				message.errorMessage = this.formatError(error, model);
+				yield { type: "done", message };
 				return;
 			}
-			yield {
-				type: "done",
-				message: this.finish(content, mapStopReason(finishReason, toolCalls.length > 0), usage, model),
-			};
-		} catch (error) {
-			flushText();
-			if (options.signal?.aborted || isAbortError(error)) {
-				yield { type: "done", message: this.finish(content, "aborted", usage, model) };
-				return;
-			}
-			const message = this.finish(content, "error", usage, model);
-			message.errorMessage = this.formatError(error, model);
-			yield { type: "done", message };
 		}
 	}
 
