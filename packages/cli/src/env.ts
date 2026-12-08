@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
-import { AI_STUDIO_KEY_VARIABLES, type EngineMode } from "@jtui/ai";
+import type { EngineMode } from "@jtui/ai";
 
 /** Which `.env` file supplied each variable it set. Shell-exported variables are absent. */
 export type EnvOrigins = Map<string, string>;
@@ -29,8 +29,8 @@ export function envFilePaths(cwd: string): string[] {
  * gives precedence order: an exported variable wins, then each file in turn.
  * Missing or unreadable files are ignored.
  *
- * Returns which file supplied each variable it set, so callers can tell a key
- * the user put in `.env` from one that happens to be exported in the shell.
+ * Returns which file supplied each variable it set, so diagnostics such as
+ * `jtui auth` can say where a key came from.
  */
 export function loadEnvFiles(paths: string[]): EnvOrigins {
 	const origins: EnvOrigins = new Map();
@@ -51,32 +51,18 @@ export function loadEnvFiles(paths: string[]): EnvOrigins {
 }
 
 /**
- * The `.env` file that supplied an AI Studio key, if any did.
- *
- * Only a non-blank value counts, matching `findAiStudioKey`.
- */
-export function aiStudioKeyEnvFile(origins: EnvOrigins): string | undefined {
-	for (const variable of AI_STUDIO_KEY_VARIABLES) {
-		const path = origins.get(variable);
-		if (path && process.env[variable]?.trim()) return path;
-	}
-	return undefined;
-}
-
-/**
  * Pick the engine for this run.
  *
  * An explicit `--engine` wins, then a saved default. With neither, an AI Studio
- * key in a `.env` file selects `aistudio` — putting the key there is the setup
- * step for that engine. A key that is merely exported in the shell does not,
- * because `GOOGLE_API_KEY` is commonly set for unrelated tools.
+ * key — in `.env` or exported — selects `aistudio`, the primary way to reach a
+ * model. `gcloud` is used only when no key is configured.
  */
 export function chooseEngine(options: {
 	flag?: EngineMode;
 	saved?: EngineMode;
-	aiStudioKeyInEnvFile: boolean;
+	aiStudioKeyAvailable: boolean;
 }): EngineMode {
-	return options.flag ?? options.saved ?? (options.aiStudioKeyInEnvFile ? "aistudio" : "gcloud");
+	return options.flag ?? options.saved ?? (options.aiStudioKeyAvailable ? "aistudio" : "gcloud");
 }
 
 /**

@@ -85,7 +85,9 @@ describe("parseArgs", () => {
 	});
 
 	it("rejects an invalid engine value", () => {
-		expect(parseArgs(["--engine", "turbo"]).errors[0]).toContain("--engine must be one of: gcloud | antigravity");
+		expect(parseArgs(["--engine", "turbo"]).errors[0]).toContain(
+			"--engine must be one of: aistudio | gcloud | antigravity",
+		);
 	});
 
 	it("reports --engine missing its value", () => {

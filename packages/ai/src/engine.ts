@@ -7,9 +7,9 @@ export type EngineMode = "gcloud" | "antigravity" | "aistudio";
 
 /** Every engine, with the one-line description the pickers and help text use. */
 export const ENGINES = [
+	{ mode: "aistudio", description: "Google AI Studio, with an API key (primary)" },
 	{ mode: "gcloud", description: "direct Vertex AI on a Google Cloud project" },
 	{ mode: "antigravity", description: "route through the Antigravity CLI" },
-	{ mode: "aistudio", description: "Google AI Studio, with an API key" },
 ] as const satisfies ReadonlyArray<{ mode: EngineMode; description: string }>;
 
 /** Whether a string names an engine. */

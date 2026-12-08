@@ -1,17 +1,16 @@
 # jtui
 
-A terminal coding agent that uses **Google Cloud Vertex AI** as its model provider — every model
-your project can call, including third-party ones. Gemini and Claude are both first-class; jtui
-speaks each publisher's native API and routes per model.
+A terminal coding agent for Gemini models. The primary way in is a **Google AI Studio API key**:
+drop it in `.env` and run `jtui`. **Google Cloud Vertex AI** is also supported, for every model a
+GCP project can call, including Claude — jtui speaks each publisher's native API and routes per
+model.
 
 Architecturally it follows [pi](https://github.com/earendil-works/pi): a layered monorepo where the
-terminal UI, the model client, the agent runtime, and the CLI are separate packages. Unlike pi,
-every request goes through Vertex AI with Application Default Credentials and is billed to your own
-GCP project — there are no per-vendor API keys.
+terminal UI, the model client, the agent runtime, and the CLI are separate packages.
 
-**Nothing about the model list is hardcoded.** jtui discovers what your project can call by querying
-Vertex Model Garden, so a different account, project, or region shows a different list, and new
-models appear without a jtui release.
+**Nothing about the model list is hardcoded.** jtui asks AI Studio which models your key can call
+(or, on Vertex, queries Model Garden for your project), so new models appear without a jtui
+release.
 
 ```
 ❯ There is a bug in src/math.js. Find it and fix it.
@@ -32,7 +31,7 @@ Fixed src/math.js:2 — add was subtracting instead of adding.
 | Package | Description |
 |---|---|
 | [`@jtui/tui`](packages/tui) | Terminal UI library with differential rendering |
-| [`@jtui/ai`](packages/ai) | Vertex AI client: ADC auth, model discovery, per-publisher API adapters |
+| [`@jtui/ai`](packages/ai) | Model clients (AI Studio, Vertex AI): auth, model discovery, per-publisher API adapters |
 | [`@jtui/agent`](packages/agent) | Agent loop, tool execution, session persistence |
 | [`@jtui/cli`](packages/cli) | The `jtui` command: tools, prompts, interactive and print modes |
 
@@ -40,7 +39,7 @@ Each layer depends only on the ones above it.
 
 ## Setup
 
-Requires Node 22.19+ and a Google Cloud project with the Vertex AI API enabled.
+Requires Node 22.19+ and a Google AI Studio API key.
 
 ```bash
 git clone git@github.com:jgunaratne/jtui.git
@@ -49,7 +48,21 @@ npm install
 npm run build
 ```
 
-One-time Google Cloud setup:
+Create a key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) and put it in
+`.env` in the repo (copy `.env.example`), or in `~/.jtui/.env`:
+
+```bash
+echo 'GEMINI_API_KEY=your-key' > .env
+./jtui-dev.sh auth     # confirms the key works and which .env it came from
+./jtui-dev.sh          # start
+```
+
+That is the whole setup. With a key present, jtui uses AI Studio by default.
+
+### Optional: Google Cloud Vertex AI
+
+Use Vertex instead to reach Claude and other non-Google models, or to bill a GCP project. jtui
+uses it when no AI Studio key is configured, or with `--engine gcloud`. One-time setup:
 
 ```bash
 gcloud auth application-default login
@@ -64,11 +77,11 @@ Most Claude models are not served from `us-central1` (the default), so set the
 mkdir -p ~/.jtui && echo '{"location":"global"}' > ~/.jtui/config.json
 ```
 
-Then check it resolves — `jtui auth` prints the project, location, and where each came
-from, and is the first place to look if anything fails:
+Then check it resolves — `jtui --engine gcloud auth` prints the project, location, and
+where each came from, and is the first place to look if anything fails:
 
 ```bash
-./jtui-dev.sh auth
+./jtui-dev.sh --engine gcloud auth
 ```
 
 ### Running `jtui` from anywhere
@@ -102,8 +115,8 @@ Three caveats:
   `jtui-dev.sh` instead — no build step, slightly slower startup.
 - **Keep the repo where it is, with its `node_modules`.** The symlink resolves to the real
   path and loads `@jtui/*` from the repo.
-- Config lives in `~/.jtui/`, which is **per machine** — repeat the `location` step on each
-  one.
+- Config and `~/.jtui/.env` live in `~/.jtui/`, which is **per machine** — copy your key (and,
+  for Vertex, the `location` step) to each one.
 
 `npm link --workspace @jtui/cli` achieves the same thing through npm; the symlink is
 preferred because it needs no sudo and does not depend on where your npm prefix points.
@@ -121,8 +134,7 @@ jtui models --check                   # call each one; hide what this project ca
 jtui -m claude-opus-4-5 "review this" # any discovered model
 jtui sessions                         # transcripts saved in this directory
 jtui -c                               # resume the most recent session
-jtui --engine aistudio                # use Google AI Studio instead of Vertex
-                                      # (automatic when .env holds an AI Studio key)
+jtui --engine gcloud                  # use Vertex AI instead of AI Studio
 ```
 
 ## Models
@@ -218,7 +230,7 @@ Run from source during development with `./jtui-dev.sh` (same arguments).
 | `--check` | With `models`, call each one and hide the ones that fail |
 | `--no-loop-detection` | Do not end a turn when the model repeats itself |
 | `--no-compaction` | Do not summarize older history as the context fills |
-| `--engine <mode>` | `gcloud`, `antigravity`, or `aistudio` (default `gcloud`, or `aistudio` when `.env` holds a key) |
+| `--engine <mode>` | `aistudio`, `gcloud`, or `antigravity` (default `aistudio` when a key is set, else `gcloud`) |
 
 ### Interactive keys
 
@@ -233,25 +245,22 @@ Slash commands: `/help` `/model` `/models [refresh|check]` `/engine` `/location`
 An engine is the backend that serves model requests. `--engine <mode>` picks one for a run,
 `/engine` switches mid-session, and either choice is saved as your default.
 
-With no engine chosen, jtui uses `gcloud` — unless a `.env` file holds an AI Studio key, in which
-case it uses `aistudio`. A key that is only exported in your shell does not change the default
-(`GOOGLE_API_KEY` is often set for other tools); pass `--engine aistudio` to use one.
-
-If `gcloud` is in use but Google Cloud credentials are unavailable, jtui falls back to `aistudio`
-when any AI Studio key is set, shell-exported or in `.env`. It does not fall back when you asked for
-Vertex explicitly: `--engine gcloud`, `--project`, `--location` or `--credentials`.
+AI Studio is the primary engine: with no engine chosen, jtui uses `aistudio` whenever a key is
+set (in `.env` or exported) and `gcloud` only when none is. If `gcloud` is in use — say, saved as
+your default — but Google Cloud credentials are unavailable, jtui falls back to the AI Studio key.
+It does not fall back when you asked for Vertex explicitly: `--engine gcloud`, `--project`,
+`--location` or `--credentials`.
 
 | Engine | Auth | Models |
 |---|---|---|
-| `gcloud` (default without a `.env` key) | Application Default Credentials, billed to a Google Cloud project | Gemini and Claude, from Vertex Model Garden |
-| `aistudio` | An API key from [AI Studio](https://aistudio.google.com/apikey) | Google models only, as listed for that key |
+| `aistudio` (primary) | An API key from [AI Studio](https://aistudio.google.com/apikey) | Google models, as listed for that key |
+| `gcloud` | Application Default Credentials, billed to a Google Cloud project | Gemini and Claude, from Vertex Model Garden |
 | `antigravity` | Handled by the Antigravity CLI | Whatever that CLI offers |
 
 Each engine has its own model catalog, so a model id from one is usually unknown to another. jtui
 remembers the model each engine was last using and restores it when you switch back.
 
-For `aistudio`, put the key in `.env` (see `.env.example`) — that alone selects it — or export it
-and pass `--engine aistudio`. `.env` is read from the
+For `aistudio`, put the key in `.env` (see `.env.example`) or export it — either selects it. `.env` is read from the
 working directory, then `~/.jtui/.env`, then the `.env` beside the jtui installation, so a key kept
 next to the source is found no matter where you run `jtui` from:
 
@@ -267,7 +276,7 @@ per-minute limits. `--project`, `--location` and `--credentials` do not apply th
 
 ## Authentication
 
-For the default `gcloud` engine, jtui uses Application Default Credentials, resolved in this order:
+For the `gcloud` engine, jtui uses Application Default Credentials, resolved in this order:
 
 1. `--credentials <path>` or `GOOGLE_APPLICATION_CREDENTIALS` (service account key)
 2. `~/.config/gcloud/application_default_credentials.json` (from `gcloud auth application-default login`)

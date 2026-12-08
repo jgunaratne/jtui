@@ -32,7 +32,6 @@ import {
 import { parseArgs, USAGE } from "./args.ts";
 import { loadConfig, pickDefaultModel, sessionsDir } from "./config.ts";
 import {
-	aiStudioKeyEnvFile,
 	canFallBackToAiStudio,
 	chooseEngine,
 	type EnvOrigins,
@@ -252,7 +251,7 @@ export async function main(argv: string[]): Promise<number> {
 	const engine: EngineMode = chooseEngine({
 		...(args.engine ? { flag: args.engine } : {}),
 		...(fileConfig.engine ? { saved: fileConfig.engine } : {}),
-		aiStudioKeyInEnvFile: aiStudioKeyEnvFile(envOrigins) !== undefined,
+		aiStudioKeyAvailable: findAiStudioKey() !== undefined,
 	});
 
 	// ---- Antigravity CLI path ----

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { aiStudioKeyEnvFile, canFallBackToAiStudio, chooseEngine, loadEnvFiles } from "../src/env.ts";
+import { canFallBackToAiStudio, chooseEngine, loadEnvFiles } from "../src/env.ts";
 
 const KEY_VARIABLES = ["GOOGLE_AI_STUDIO_API_KEY", "AI_STUDIO_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"];
 const TOUCHED = [...KEY_VARIABLES, "JTUI_TEST_SETTING"];
@@ -54,35 +54,19 @@ describe("loadEnvFiles", () => {
 	});
 });
 
-describe("aiStudioKeyEnvFile", () => {
-	it("finds a key that came from a .env file", () => {
-		const path = envFile("a.env", "GOOGLE_API_KEY=abc\n");
-		expect(aiStudioKeyEnvFile(loadEnvFiles([path]))).toBe(path);
-	});
-
-	it("ignores a key exported only in the shell", () => {
-		process.env.GOOGLE_API_KEY = "exported";
-		expect(aiStudioKeyEnvFile(loadEnvFiles([envFile("a.env", "JTUI_TEST_SETTING=x\n")]))).toBeUndefined();
-	});
-
-	it("ignores a blank key, like the .env.example placeholder left empty", () => {
-		expect(aiStudioKeyEnvFile(loadEnvFiles([envFile("a.env", "GEMINI_API_KEY=\n")]))).toBeUndefined();
-	});
-});
-
 describe("chooseEngine", () => {
-	it("uses aistudio when a .env key exists and nothing else is chosen", () => {
-		expect(chooseEngine({ aiStudioKeyInEnvFile: true })).toBe("aistudio");
+	it("makes AI Studio primary whenever a key is available", () => {
+		expect(chooseEngine({ aiStudioKeyAvailable: true })).toBe("aistudio");
 	});
 
-	it("defaults to gcloud without a .env key", () => {
-		expect(chooseEngine({ aiStudioKeyInEnvFile: false })).toBe("gcloud");
+	it("uses gcloud only when no key is configured", () => {
+		expect(chooseEngine({ aiStudioKeyAvailable: false })).toBe("gcloud");
 	});
 
-	it("lets the flag and the saved default win over the .env key", () => {
-		expect(chooseEngine({ flag: "gcloud", aiStudioKeyInEnvFile: true })).toBe("gcloud");
-		expect(chooseEngine({ saved: "antigravity", aiStudioKeyInEnvFile: true })).toBe("antigravity");
-		expect(chooseEngine({ flag: "aistudio", saved: "gcloud", aiStudioKeyInEnvFile: false })).toBe("aistudio");
+	it("lets the flag and the saved default win over the key", () => {
+		expect(chooseEngine({ flag: "gcloud", aiStudioKeyAvailable: true })).toBe("gcloud");
+		expect(chooseEngine({ saved: "antigravity", aiStudioKeyAvailable: true })).toBe("antigravity");
+		expect(chooseEngine({ flag: "aistudio", saved: "gcloud", aiStudioKeyAvailable: false })).toBe("aistudio");
 	});
 });
 

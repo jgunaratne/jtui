@@ -55,8 +55,8 @@ Options
       --thinking <level>   off | low | medium | high (default: medium)
       --max-turns <n>      stop after n assistant turns (default: 100)
       --credentials <path> service account key file
-      --engine <mode>      gcloud | antigravity | aistudio (default: gcloud, or
-                           aistudio when a .env file holds an AI Studio key)
+      --engine <mode>      aistudio | gcloud | antigravity (default: aistudio when an
+                           AI Studio key is set, otherwise gcloud)
   -c, --continue           resume the most recent session here
       --resume <id>        resume a specific session
       --no-project-context ignore JTUI.md / AGENTS.md / CLAUDE.md
@@ -77,9 +77,9 @@ Authentication
 
 Environment
   GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION, GOOGLE_APPLICATION_CREDENTIALS
-  GEMINI_API_KEY (or GOOGLE_AI_STUDIO_API_KEY) for --engine aistudio; set in .env,
-  it makes aistudio the default engine. Any AI Studio key is also used when gcloud
-  credentials are unavailable, unless --engine gcloud is given
+  GEMINI_API_KEY (or GOOGLE_AI_STUDIO_API_KEY): the primary way in. When set, jtui
+  uses Google AI Studio by default, and also falls back to it if gcloud credentials
+  are unavailable (unless --engine gcloud is given)
   JTUI_ANTIGRAVITY_CLI for --engine antigravity
 
   jtui also reads these from ./.env and ~/.jtui/.env; see .env.example.`;
