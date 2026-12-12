@@ -13,7 +13,7 @@ jtui config file.
 
 **File:** `packages/ai/src/engine.ts`
 
-- Defined `EngineMode = "gcloud" | "antigravity"` union type.
+- Defined `EngineMode = "aistudio" | "gcloud" | "antigravity"` union type (and `buildSystemPrompt` reports the active engine service, e.g. `Antigravity CLI`).
 - Defined the `ModelClient` interface that both `VertexClient` and
   `AntigravityClient` implement. Methods: `stream()`, `entryFor()`,
   `resolveApi()`, `catalog`, `pricing`.

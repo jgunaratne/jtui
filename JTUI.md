@@ -58,6 +58,13 @@ Do not run `npm run build` unless you are testing the packaged output.
   a model entry.
 - The only fixed list is `PUBLISHERS` in `catalog.ts`, plus the publisher→adapter map. Models within
   a publisher are always dynamic.
+- `supportedModels()` in `packages/ai/src/catalog.ts` filters out non-coding/specialty/legacy
+  internal models (`NON_CONVERSATIONAL`), keeps the newest release per line (`latestModels` in
+  `packages/ai/src/versions.ts`, breaking version ties by newer id/date), keeps only the newest
+  major generation per publisher, and sorts newest-first. Any hidden model remains callable via
+  `-m`.
+- `pickDefaultModel()` in `packages/cli/src/config.ts` prefers Gemini 4+ models first, then
+  `gemini-*-pro(-preview)?`, then Claude Opus/Sonnet, then `gemini-*-flash`.
 - **Never invent pricing.** jtui ships no rates; they come from the user's `pricing` config. Cost
   reports as unknown otherwise, which is the honest outcome.
 
@@ -98,6 +105,9 @@ Do not run `npm run build` unless you are testing the packaged output.
   picker and the help text all read that list. Never write a new hardcoded engine list.
 - Never branch on `client instanceof X` to decide which engine is active — the CLI tracks the
   `EngineMode` explicitly. `instanceof` is only for reaching a field one client alone has.
+- `buildSystemPrompt()` in `packages/cli/src/system-prompt.ts` takes the active `EngineMode` (and
+  is rebuilt on `/model` and `/engine`) so the prompt names the real serving backend (`Google AI
+  Studio`, `Google Cloud Vertex AI`, or `Antigravity CLI`) instead of hardcoding Vertex AI.
 
 ## Google Cloud
 

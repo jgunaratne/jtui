@@ -149,8 +149,12 @@ anthropic
   claude-opus-4-5
   claude-sonnet-4-5
 google
-  gemini-2.5-pro
-  gemini-3.5-flash
+  gemini-4-argon
+  gemini-4-carbon
+  gemini-4-hydrogen
+  gemini-4-neon
+  gemma-4-26b-a4b-it
+  gemma-4-31b-it
 ```
 
 The result is cached under `~/.jtui/catalog/` for a day; `--refresh` re-queries. jtui picks a
@@ -180,12 +184,13 @@ each one failed. Re-run `--check` after being granted a model, or a check will k
 Only a failed check hides a model: one that has never been checked is still listed, since discovery
 alone proves nothing either way.
 
-**Only the newest release of each line is listed.** Model Garden carries every generation a project
-can see, so `gemini-2.5-flash`, `gemini-3.5-flash`, `gemini-3.6-flash` and `gemini-3.7-flash` all
-appear; jtui shows the last of them and marks the rest superseded. Lines are matched on the model id
-with the version removed, so `flash`, `flash-lite` and `flash-image` stay distinct, and a stable
-release beats a preview of the same version. `--all` lists the superseded ids, and any of them can
-still be used with an explicit `-m`.
+**Only the newest major generation of coding models is listed.** Catalogs carry every generation and
+specialty model an account can see, so jtui filters out non-coding models (image, TTS,
+transcription, embedding, live audio, music, robotics, computer-use, deep-research, and internal
+test variants), keeps only the newest release of each line (preferring stable over preview, and
+newer dated previews on ties), keeps only the newest major generation per publisher, and sorts
+newest-first. By default, Gemini 4+ models are preferred when available. `--all` lists the
+superseded and hidden ids, and any of them can still be used with an explicit `-m`.
 
 Picking a model with `/model` saves it to `~/.jtui/config.json`, so the next session starts on the
 same one instead of falling back to the default. Override it for a single run with `-m`, or for one
@@ -343,7 +348,8 @@ to the system prompt. Use it for project conventions the agent should follow.
 
 ## Generated images
 
-Image models such as `gemini-3.1-flash-image` answer with pixels rather than prose. jtui keeps the
+Image models such as `gemini-3.1-flash-image` (passed explicitly via `-m`, since image models are
+hidden from the default coding-model list) answer with pixels rather than prose. jtui keeps the
 bytes, writes every generated image to `.jtui/images/` in the project, and draws it inline when the
 terminal can show it:
 
