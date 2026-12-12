@@ -87,6 +87,11 @@ describe("latestModels", () => {
 		expect(latestModels(entries)).toHaveLength(2);
 	});
 
+	it("prefers newer dated previews when versions tie", () => {
+		const entries = [google("antigravity-preview-05-2026"), google("antigravity-preview-09-2026")];
+		expect(latestModels(entries).map((entry) => entry.id)).toEqual(["antigravity-preview-09-2026"]);
+	});
+
 	it("preserves input ordering", () => {
 		const entries = [google("gemini-3.5-flash-lite"), google("gemini-3.7-flash"), google("gemini-2.5-pro")];
 		expect(latestModels(entries).map((entry) => entry.id)).toEqual([

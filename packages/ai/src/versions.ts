@@ -52,11 +52,11 @@ export function parseModelVersion(id: string, api?: ModelApi): ModelVersion {
 	return { family: variant.join("-"), version, preview };
 }
 
-/** Order two releases of the same line, newest first; stable beats preview. */
-function compare(a: ModelVersion, b: ModelVersion): number {
+/** Order two releases of the same line, newest first; stable beats preview, newer dates beat older. */
+function compare(a: ModelVersion, aId: string, b: ModelVersion, bId: string): number {
 	if (a.version !== b.version) return b.version - a.version;
 	if (a.preview !== b.preview) return a.preview ? 1 : -1;
-	return 0;
+	return bId.localeCompare(aId, "en", { numeric: true });
 }
 
 /**
@@ -73,7 +73,8 @@ export function latestModels(entries: CatalogEntry[]): CatalogEntry[] {
 		// Publisher joins the key so two publishers cannot collide on a family.
 		const key = `${entry.publisher}:${version.family}`;
 		const current = best.get(key);
-		if (!current || compare(version, current.version) < 0) best.set(key, { entry, version });
+		if (!current || compare(version, entry.id, current.version, current.entry.id) < 0)
+			best.set(key, { entry, version });
 	}
 	const kept = new Set([...best.values()].map((winner) => winner.entry.id));
 	// Preserve the caller's ordering rather than the map's insertion order.

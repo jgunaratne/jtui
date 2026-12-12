@@ -41,7 +41,8 @@ export interface JtuiConfig {
  * adapts to whatever the account can call.
  */
 const DEFAULT_MODEL_PREFERENCES = [
-	/^gemini-[\d.]+-pro$/,
+	/^gemini-(?:[4-9]|[1-9]\d+)(?:\.\d+)?-/,
+	/^gemini-[\d.]+-pro(?:-preview)?$/,
 	/^claude-(opus|sonnet)-[\d-]+$/,
 	/^gemini-[\d.]+-flash$/,
 	/^gemini-/,

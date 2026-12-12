@@ -224,6 +224,12 @@ describe("StreamingView", () => {
 });
 
 describe("pickDefaultModel", () => {
+	it("prefers Gemini 4 models when available", () => {
+		expect(pickDefaultModel(["gemini-3.8-flash", "gemini-3.1-pro-preview", "gemini-4-argon", "gemini-4-neon"])).toBe(
+			"gemini-4-neon",
+		);
+	});
+
 	it("prefers a Gemini pro model", () => {
 		expect(pickDefaultModel(["gemini-2.5-flash", "gemini-2.5-pro", "claude-sonnet-4-5"])).toBe("gemini-2.5-pro");
 	});

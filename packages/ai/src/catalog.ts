@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { GoogleAuth } from "google-auth-library";
 import type { VertexCredentials } from "./auth.ts";
-import { latestModels } from "./versions.ts";
+import { latestModels, parseModelVersion } from "./versions.ts";
 
 const CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform";
 
@@ -76,14 +76,22 @@ export interface ModelCatalog {
  * callable with an explicit `-m`.
  */
 export function supportedModels(catalog: ModelCatalog): CatalogEntry[] {
-	return latestModels(conversationalModels(catalog));
+	return latestModels(conversationalModels(catalog)).sort((a, b) => {
+		if (a.publisher !== b.publisher) return a.publisher.localeCompare(b.publisher);
+		const va = parseModelVersion(a.id, a.api).version;
+		const vb = parseModelVersion(b.id, b.api).version;
+		if (va !== vb) return vb - va;
+		return a.id.localeCompare(b.id, "en", { numeric: true });
+	});
 }
 
 /**
- * Id patterns that mark a model as non-conversational. These models have
- * adapters but are not useful as coding agents.
+ * Id patterns that mark a model as non-conversational, specialty, or internal
+ * legacy variants. These models have adapters but are not useful as coding
+ * agents; any of them can still be called explicitly with `-m`.
  */
-const NON_CONVERSATIONAL = /-(tts|embedding|live)\b/;
+const NON_CONVERSATIONAL =
+	/(?:-(?:tts|embedding|live|image|transcribe|robotics|computer-use|1p-thoughts|windsurf|test)\b|^(?:lyria|nano-banana|deep-research)\b|-nano-banana\b)/;
 
 /** Callable, conversational models — excludes TTS, embedding, live audio. */
 export function conversationalModels(catalog: ModelCatalog): CatalogEntry[] {
