@@ -76,13 +76,28 @@ export interface ModelCatalog {
  * callable with an explicit `-m`.
  */
 export function supportedModels(catalog: ModelCatalog): CatalogEntry[] {
-	return latestModels(conversationalModels(catalog)).sort((a, b) => {
-		if (a.publisher !== b.publisher) return a.publisher.localeCompare(b.publisher);
-		const va = parseModelVersion(a.id, a.api).version;
-		const vb = parseModelVersion(b.id, b.api).version;
-		if (va !== vb) return vb - va;
-		return a.id.localeCompare(b.id, "en", { numeric: true });
-	});
+	const latest = latestModels(conversationalModels(catalog));
+	// Keep only the newest major generation per publisher so older generations,
+	// unversioned aliases, and previews do not clutter the list. Any hidden id
+	// remains callable explicitly with `-m`.
+	const maxMajor = new Map<string, number>();
+	for (const entry of latest) {
+		const major = Math.floor(parseModelVersion(entry.id, entry.api).version);
+		const current = maxMajor.get(entry.publisher) ?? 0;
+		if (major > current) maxMajor.set(entry.publisher, major);
+	}
+	return latest
+		.filter((entry) => {
+			const floor = maxMajor.get(entry.publisher) ?? 0;
+			return floor === 0 || Math.floor(parseModelVersion(entry.id, entry.api).version) >= floor;
+		})
+		.sort((a, b) => {
+			if (a.publisher !== b.publisher) return a.publisher.localeCompare(b.publisher);
+			const va = parseModelVersion(a.id, a.api).version;
+			const vb = parseModelVersion(b.id, b.api).version;
+			if (va !== vb) return vb - va;
+			return a.id.localeCompare(b.id, "en", { numeric: true });
+		});
 }
 
 /**

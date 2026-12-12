@@ -118,8 +118,9 @@ describe("supportedModels", () => {
 		expect(supportedModels(catalog)).toHaveLength(0);
 	});
 
-	it("filters out specialty and legacy internal models and sorts newest first", () => {
+	it("keeps only the newest major generation per publisher and filters out specialty models", () => {
 		const catalog = catalogOf([
+			{ id: "antigravity-preview-09-2026", publisher: "google", api: "gemini" },
 			{ id: "gemini-2.5-pro-1p-thoughts", publisher: "google", api: "gemini" },
 			{ id: "gemini-2.5-pro-windsurf", publisher: "google", api: "gemini" },
 			{ id: "gemini-3-pro-image", publisher: "google", api: "gemini" },
@@ -127,14 +128,17 @@ describe("supportedModels", () => {
 			{ id: "gemini-3.8-flash", publisher: "google", api: "gemini" },
 			{ id: "gemini-4-argon", publisher: "google", api: "gemini" },
 			{ id: "gemini-4-neon", publisher: "google", api: "gemini" },
+			{ id: "gemini-pro-latest", publisher: "google", api: "gemini" },
+			{ id: "gemma-4-31b-it", publisher: "google", api: "gemini" },
 			{ id: "helium-a-test", publisher: "google", api: "gemini" },
 			{ id: "lyria-3.5", publisher: "google", api: "gemini" },
 			{ id: "nano-banana-pro-preview", publisher: "google", api: "gemini" },
+			{ id: "paper-volcano-eap", publisher: "google", api: "gemini" },
 		]);
 		expect(supportedModels(catalog).map((entry) => entry.id)).toEqual([
 			"gemini-4-argon",
 			"gemini-4-neon",
-			"gemini-3.8-flash",
+			"gemma-4-31b-it",
 		]);
 	});
 });
