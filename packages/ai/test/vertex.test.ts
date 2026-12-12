@@ -390,3 +390,25 @@ describe("GeminiApi construction", () => {
 		expect(process.env.GEMINI_API_KEY).toBe("an-ai-studio-key");
 	});
 });
+
+describe("Gemma 4 capabilities and thinking config", () => {
+	it("routes gemma models to the Gemini API", () => {
+		expect(inferApi("gemma-4-31b-it")).toBe("gemini");
+		expect(inferApi("gemma-4-26b-a4b-it")).toBe("gemini");
+	});
+
+	it("uses binary thinking levels (MINIMAL or HIGH) for Gemma 4", () => {
+		expect(getCapabilities("gemma-4-31b-it", "gemini")).toMatchObject({
+			thinking: "gemma-level",
+			supportsXHigh: false,
+		});
+		expect(buildThinkingConfig("gemma-4-31b-it", "off")).toEqual({
+			includeThoughts: false,
+			thinkingLevel: "MINIMAL",
+		});
+		expect(buildThinkingConfig("gemma-4-31b-it", "medium")).toEqual({
+			includeThoughts: true,
+			thinkingLevel: "HIGH",
+		});
+	});
+});

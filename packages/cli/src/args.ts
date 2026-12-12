@@ -34,13 +34,13 @@ export interface ParsedArgs {
 /** Engine names as they appear in usage text and error messages. */
 const ENGINE_NAMES = ENGINES.map((engine) => engine.mode).join(" | ");
 
-export const USAGE = `jtui - coding agent backed by Google Cloud Vertex AI
+export const USAGE = `jtui - terminal coding agent for Gemini and Vertex AI
 
 Usage
   jtui [options] [prompt]        start the interactive agent
   jtui -p [options] <prompt>     run once and print the answer
   jtui models [--all|--check]    list models available to the project
-  jtui auth                      check Google Cloud credentials
+  jtui auth                      check API key or Google Cloud credentials
   jtui sessions                  list saved sessions in this directory
 
 Options
@@ -54,7 +54,7 @@ Options
                            xhigh is sent as high to models without it)
       --max-turns <n>      stop after n assistant turns (default: 100)
       --credentials <path> service account key file
-      --engine <mode>      aistudio | gcloud | antigravity (default: aistudio when an
+      --engine <mode>      ${ENGINE_NAMES} (default: aistudio when an
                            AI Studio key is set, otherwise gcloud)
   -c, --continue           resume the most recent session here
       --resume <id>        resume a specific session

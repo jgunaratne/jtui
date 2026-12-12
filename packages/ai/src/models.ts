@@ -18,6 +18,8 @@ export type PricingTable = Record<string, ModelPricing>;
 export type ThinkingStyle =
 	/** Gemini 3+: categorical thinking level. */
 	| "gemini-level"
+	/** Gemma 4+: binary categorical thinking level (MINIMAL or HIGH). */
+	| "gemma-level"
 	/** Gemini 2.x: numeric thinking budget. */
 	| "gemini-budget"
 	/** Claude 4.6+: `{type: "adaptive"}` plus an effort level. */
@@ -41,6 +43,7 @@ export interface ModelCapabilities {
 export function inferApi(id: string): ModelApi | undefined {
 	if (id.startsWith("claude")) return "anthropic";
 	if (geminiMajorVersion(id) !== undefined || id.startsWith("gemini")) return "gemini";
+	if (gemmaMajorVersion(id) !== undefined || id.startsWith("gemma")) return "gemini";
 	return undefined;
 }
 
@@ -93,6 +96,18 @@ export function getCapabilities(id: string, api: ModelApi): ModelCapabilities {
 			supportsXHigh: false,
 		};
 	}
+	const gemmaMajor = gemmaMajorVersion(id);
+	if (gemmaMajor !== undefined) {
+		return {
+			id,
+			api,
+			contextWindow: 262_144,
+			maxOutputTokens: 32_768,
+			thinking: gemmaMajor >= 4 ? "gemma-level" : "gemini-budget",
+			supportsEffort: false,
+			supportsXHigh: false,
+		};
+	}
 	// Gemini 3 takes a categorical thinking level; 2.x takes a token budget.
 	// Aliases without a version (`gemini-flash-latest`) keep the budget, which
 	// newer models still accept.
@@ -118,6 +133,12 @@ export function getCapabilities(id: string, api: ModelApi): ModelCapabilities {
  */
 export function geminiMajorVersion(id: string): number | undefined {
 	const match = /(?:^|[-/_.])gemini-(\d+)(?=$|[-.])/.exec(id);
+	return match?.[1] === undefined ? undefined : Number(match[1]);
+}
+
+/** The major version in a Gemma model id, wherever the `gemma-N` part sits. */
+export function gemmaMajorVersion(id: string): number | undefined {
+	const match = /(?:^|[-/_.])gemma-(\d+)(?=$|[-.])/.exec(id);
 	return match?.[1] === undefined ? undefined : Number(match[1]);
 }
 

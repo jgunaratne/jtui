@@ -30,6 +30,7 @@ import {
 	probeModels,
 	saveCatalog,
 	supportedModels,
+	type ThinkingLevel,
 	UnsupportedModelError,
 	VertexAuthError,
 	VertexClient,
@@ -114,6 +115,7 @@ class ToolStatus implements Component {
 const HELP = `Commands
   /help              show this help
   /model [id]        show or switch the model
+  /thinking [level]  show or switch thinking (off | low | medium | high | xhigh)
   /models [refresh|check]  list models; 'check' probes each and hides failures
   /clear             start a new conversation
   /compact           summarize earlier history to free context
@@ -316,14 +318,16 @@ export async function runInteractive(options: InteractiveOptions): Promise<numbe
 			return;
 		}
 		const items: SelectItem<string>[] = entries.map((entry) => ({
-			label: entry.id,
+			label: entry.id === config.model ? `${entry.id} (current)` : entry.id,
 			description: entry.publisher,
 			value: entry.id,
 		}));
+		const initialIndex = entries.findIndex((entry) => entry.id === config.model);
 		showOverlay(
 			new SelectList<string>({
 				title: "Select a model",
 				items,
+				...(initialIndex >= 0 ? { initialIndex } : {}),
 				onSelect: (item) => {
 					closeOverlay();
 					onChosen(item.value);
@@ -377,13 +381,53 @@ export async function runInteractive(options: InteractiveOptions): Promise<numbe
 			description: entry.description,
 			value: entry.mode,
 		}));
+		const initialIndex = ENGINES.findIndex((entry) => entry.mode === engine);
 		showOverlay(
 			new SelectList<EngineMode>({
 				title: "Select an engine",
 				items,
+				...(initialIndex >= 0 ? { initialIndex } : {}),
 				onSelect: (item) => {
 					closeOverlay();
 					onChosen(item.value);
+				},
+				onCancel: closeOverlay,
+			}),
+		);
+	};
+
+	const THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "low", "medium", "high", "xhigh"];
+	const isThinkingLevel = (value: string): value is ThinkingLevel =>
+		(THINKING_LEVELS as readonly string[]).includes(value);
+
+	const setThinking = (level: ThinkingLevel) => {
+		config.thinking = level;
+		try {
+			saveGlobalConfig({ thinking: level });
+			emit([green(`Thinking set to ${level}`), dim("Saved as your default for future sessions.")]);
+		} catch (error) {
+			emit([
+				green(`Thinking set to ${level}`),
+				yellow(`Could not save it as the default: ${(error as Error).message}`),
+			]);
+		}
+	};
+
+	const chooseThinking = () => {
+		const current = config.thinking ?? "medium";
+		const items: SelectItem<ThinkingLevel>[] = THINKING_LEVELS.map((level) => ({
+			label: level === current ? `${level} (current)` : level,
+			value: level,
+		}));
+		const initialIndex = THINKING_LEVELS.indexOf(current);
+		showOverlay(
+			new SelectList<ThinkingLevel>({
+				title: "Select thinking level",
+				items,
+				...(initialIndex >= 0 ? { initialIndex } : {}),
+				onSelect: (item) => {
+					closeOverlay();
+					setThinking(item.value);
 				},
 				onCancel: closeOverlay,
 			}),
@@ -481,7 +525,10 @@ export async function runInteractive(options: InteractiveOptions): Promise<numbe
 			applyModel(remembered);
 			return;
 		}
-		if (known(config.model)) return;
+		if (known(config.model)) {
+			applyModel(config.model);
+			return;
+		}
 
 		const ids = client.catalog ? supportedModels(client.catalog).map((entry) => entry.id) : [];
 		const fallback = pickDefaultModel(ids);
@@ -634,6 +681,17 @@ export async function runInteractive(options: InteractiveOptions): Promise<numbe
 					return true;
 				}
 				await setLocation(argument);
+				return true;
+			case "thinking":
+				if (!argument) {
+					chooseThinking();
+					return true;
+				}
+				if (!isThinkingLevel(argument)) {
+					emitError(`Thinking must be one of: ${THINKING_LEVELS.join(", ")} (got "${argument}").`);
+					return true;
+				}
+				setThinking(argument);
 				return true;
 			case "model":
 				if (!argument) {

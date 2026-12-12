@@ -203,6 +203,12 @@ export function buildThinkingConfig(model: string, requested: ThinkingLevel): Th
 	if (capabilities.thinking === "gemini-level") {
 		return { includeThoughts: level !== "off", thinkingLevel: THINKING_LEVELS[level] };
 	}
+	if (capabilities.thinking === "gemma-level") {
+		return {
+			includeThoughts: level !== "off",
+			thinkingLevel: level === "off" ? GenAiThinkingLevel.MINIMAL : GenAiThinkingLevel.HIGH,
+		};
+	}
 	return { includeThoughts: level !== "off", thinkingBudget: THINKING_BUDGETS[level] };
 }
 

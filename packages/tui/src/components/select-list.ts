@@ -16,6 +16,8 @@ export interface SelectListOptions<T> {
 	items: SelectItem<T>[];
 	/** Maximum rows of items shown at once. */
 	maxVisible?: number;
+	/** Index highlighted when the list opens. Clamped to valid bounds. */
+	initialIndex?: number;
 	onSelect?: (item: SelectItem<T>) => void;
 	onCancel?: () => void;
 }
@@ -31,6 +33,9 @@ export class SelectList<T = unknown> implements Focusable {
 	constructor(options: SelectListOptions<T>) {
 		this.options = options;
 		this.items = options.items;
+		if (options.initialIndex !== undefined && options.items.length > 0) {
+			this.selected = Math.max(0, Math.min(options.initialIndex, options.items.length - 1));
+		}
 	}
 
 	setItems(items: SelectItem<T>[]): void {

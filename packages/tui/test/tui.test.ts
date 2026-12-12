@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { Editor } from "../src/components/editor.ts";
 import { Loader } from "../src/components/loader.ts";
+import { SelectList } from "../src/components/select-list.ts";
 import { Text } from "../src/components/text.ts";
 import { parseKey, splitKeySequences } from "../src/keys.ts";
 import { MemoryTerminal } from "../src/terminal.ts";
@@ -332,5 +333,19 @@ describe("Loader", () => {
 		expect(stripAnsi(loader.render().join(""))).toContain("bash npm test");
 		loader.stop();
 		expect(loader.render()).toEqual([]);
+	});
+});
+
+describe("SelectList", () => {
+	it("pre-selects initialIndex and clamps out-of-range values", () => {
+		const items = [
+			{ label: "a", value: "a" },
+			{ label: "b", value: "b" },
+			{ label: "c", value: "c" },
+		];
+		const list = new SelectList({ items, initialIndex: 2 });
+		expect(list.selectedItem?.value).toBe("c");
+		const clamped = new SelectList({ items, initialIndex: 99 });
+		expect(clamped.selectedItem?.value).toBe("c");
 	});
 });
