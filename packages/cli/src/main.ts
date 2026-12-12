@@ -452,12 +452,13 @@ async function runWithClient(
 ): Promise<number> {
 	const { tools, bash } = createDefaultTools(cwd);
 
-	/** Rebuilt on /model so the stated model never goes stale. */
-	const systemPromptFor = (id: string) =>
+	/** Rebuilt on /model and /engine so the stated model and service never go stale. */
+	const systemPromptFor = (id: string, activeEngine: EngineMode = engine) =>
 		buildSystemPrompt({
 			cwd,
 			model: id,
 			publisher: client.entryFor(id)?.publisher,
+			engine: activeEngine,
 			noProjectContext: args.noProjectContext,
 		});
 

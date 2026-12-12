@@ -65,7 +65,7 @@ export interface InteractiveOptions {
 	bash: BashExecutor;
 	cwd: string;
 	/** Rebuilds the system prompt for a model, so /model keeps it accurate. */
-	systemPromptFor?: (model: string) => string;
+	systemPromptFor?: (model: string, engine?: EngineMode) => string;
 	/** Prompt to run immediately on startup. */
 	initialPrompt?: string;
 	/**
@@ -350,7 +350,7 @@ export async function runInteractive(options: InteractiveOptions): Promise<numbe
 		config.model = id;
 		// The prompt names the model; leaving it stale makes the agent
 		// misreport what it is.
-		const prompt = options.systemPromptFor?.(id);
+		const prompt = options.systemPromptFor?.(id, engine);
 		if (prompt) config.systemPrompt = prompt;
 		updateStatus();
 		return true;

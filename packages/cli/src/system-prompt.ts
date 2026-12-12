@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { EngineMode } from "@jtui/ai";
 
 /** Project instruction files loaded into the system prompt, in priority order. */
 const CONTEXT_FILES = ["JTUI.md", "AGENTS.md", "CLAUDE.md"];
@@ -41,6 +42,8 @@ export interface SystemPromptOptions {
 	model?: string;
 	/** Publisher of that model, when known from the catalog. */
 	publisher?: string;
+	/** Active engine serving requests, so the prompt names the real service. */
+	engine?: EngineMode;
 	/** Extra instructions appended after the project context. */
 	appendix?: string;
 	/** Skip loading JTUI.md / AGENTS.md / CLAUDE.md. */
@@ -58,14 +61,21 @@ export function loadProjectContext(cwd: string): { file: string; content: string
 	return undefined;
 }
 
+const ENGINE_PROVIDERS: Record<EngineMode, string> = {
+	aistudio: "Google AI Studio",
+	gcloud: "Google Cloud Vertex AI",
+	antigravity: "Antigravity CLI",
+};
+
 /** Compose the full system prompt for a session. */
 export function buildSystemPrompt(options: SystemPromptOptions): string {
 	const sections = [BASE_PROMPT];
 
 	// State the real model rather than asserting a provider: jtui serves several,
 	// and a hardcoded claim here is one the agent will repeat to the user.
+	const provider = ENGINE_PROVIDERS[options.engine ?? "gcloud"];
 	const model = options.model
-		? `\nModel: ${options.model}${options.publisher ? ` (${options.publisher})` : ""}, served through Google Cloud Vertex AI`
+		? `\nModel: ${options.model}${options.publisher ? ` (${options.publisher})` : ""}, served through ${provider}`
 		: "";
 	sections.push(
 		`# Environment\n\nWorking directory: ${options.cwd}\nPlatform: ${process.platform}\nToday's date: ${new Date().toISOString().slice(0, 10)}${model}`,

@@ -155,6 +155,19 @@ describe("system prompt", () => {
 		}
 	});
 
+	it("names the active engine service in the model line", () => {
+		const cwd = workspace();
+		expect(buildSystemPrompt({ cwd, model: "gemini-4-neon", publisher: "google", engine: "aistudio" })).toContain(
+			"Model: gemini-4-neon (google), served through Google AI Studio",
+		);
+		expect(buildSystemPrompt({ cwd, model: "gemini-4-neon", publisher: "google", engine: "gcloud" })).toContain(
+			"Model: gemini-4-neon (google), served through Google Cloud Vertex AI",
+		);
+		expect(buildSystemPrompt({ cwd, model: "Claude Opus", engine: "antigravity" })).toContain(
+			"Model: Claude Opus, served through Antigravity CLI",
+		);
+	});
+
 	it("omits the model line when none is given", () => {
 		const cwd = workspace();
 		expect(buildSystemPrompt({ cwd })).not.toContain("Model:");
